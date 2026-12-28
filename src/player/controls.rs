@@ -215,7 +215,7 @@ impl<'a> Transport<'a> {
         p.run(&[c"enable-section", c"luma", c"allow-hide-cursor"]);
         let info = MediaInfo::read(p);
         if info.audio_only && !info.artwork {
-            p.run(&[c"set", c"background-color", c"#0F0F0F"]);
+            p.run(&[c"set", c"background-color", c"#111419"]);
             if !options.embedded() && !options.fullscreen {
                 p.run(&[c"set", c"geometry", c"800x450"]);
             }

@@ -38,23 +38,6 @@ fn data_path() -> Result<PathBuf, String> {
         .map_err(|_| "Impossible de créer le dossier de l’application.")?;
     Ok(dir)
 }
-fn check_for_update() {
-    use std::process::Stdio;
-    if std::env::args_os()
-        .skip(1)
-        .any(|s| s == "--mesure" || s == "--hors-ligne")
-    {
-        return;
-    }
-    if let Some(mut assistant) = update::command() {
-        let _ = assistant
-            .env("RUSTPILOT_UPDATE_STARTUP", "1")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-    }
-}
-
 fn run() -> Result<(), String> {
     let session = if std::env::args_os().nth(1).is_some_and(|s| s == "--mesure") {
         None
@@ -65,7 +48,7 @@ fn run() -> Result<(), String> {
         Some(instance)
     };
     let dir = data_path()?;
-    check_for_update();
+    update::start_checks();
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([1280., 810.])
         .with_min_inner_size([820., 566.]);

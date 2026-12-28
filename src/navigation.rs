@@ -6,6 +6,9 @@ fn tab(ui: &mut Ui, r: Rect, key: &str, text: &str, active: bool) -> Response {
     response.widget_info(|| {
         WidgetInfo::selected(WidgetType::SelectableLabel, ui.is_enabled(), active, text)
     });
+    if active {
+        selection(ui, r, true);
+    }
     ui.painter().text(
         r.center(),
         Align2::CENTER_CENTER,
@@ -17,13 +20,6 @@ fn tab(ui: &mut Ui, r: Rect, key: &str, text: &str, active: bool) -> Response {
             DIM
         },
     );
-    if active {
-        ui.painter().rect_filled(
-            area(r.left() + 10., r.bottom() - 2., r.width() - 20., 3.),
-            1,
-            RED,
-        );
-    }
     response
 }
 

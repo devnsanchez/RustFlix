@@ -1,10 +1,9 @@
 //! All targets come from the same rectangles that we draw, including after resize.
 use super::*;
 
-// ASS uses BGR. Keep active text brighter than the solid playback controls.
-const RED: &str = "1409E5";
-const RED_HOVER: &str = "3529FF";
-const RED_TEXT: &str = "7972FF";
+// ASS uses BGR. Keep these in sync with ACCENT and FOCUS in style.rs.
+const ACCENT: &str = "F6C892";
+const FOCUS: &str = "FFE5C8";
 
 fn centered(x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect::from_center_size(pos2(x, y), vec2(w, h))
@@ -83,7 +82,7 @@ impl Transport<'_> {
             c.rect(
                 (left, y - 20., width, 40.),
                 10.,
-                if lit { RED } else { WHITE },
+                if lit { ACCENT } else { WHITE },
                 if lit {
                     1.
                 } else if enabled {
@@ -92,7 +91,13 @@ impl Transport<'_> {
                     0.05
                 },
             );
-            let ink = if enabled { WHITE } else { "8F8F8F" };
+            let ink = if lit {
+                INK
+            } else if enabled {
+                WHITE
+            } else {
+                LIGHT
+            };
             let next_side = action == Action::Next;
             let icon_x = if next_side { right - 22. } else { left + 22. };
             c.text((icon_x, y), 5, 18., ICON, ink, glyph);
@@ -141,7 +146,7 @@ impl Transport<'_> {
             5,
             26.,
             ICON,
-            if hover { RED_TEXT } else { WHITE },
+            if hover { ACCENT } else { WHITE },
             "\u{E72B}",
         );
 
@@ -153,7 +158,7 @@ impl Transport<'_> {
                 388.
             };
         } else if self.options.live {
-            c.circle((right - 82., y), 4., RED, 1.);
+            c.circle((right - 82., y), 4., ACCENT, 1.);
             c.text((right, y), 6, 20., BOLD, WHITE, "En direct");
             right -= 102.;
         } else {
@@ -226,7 +231,7 @@ impl Transport<'_> {
                     peak * 2.,
                 ),
                 4. * unit,
-                RED,
+                ACCENT,
                 0.6 + 0.4 * peak / (68. * unit),
             );
         }
@@ -268,7 +273,7 @@ impl Transport<'_> {
             );
         }
         if self.duration > 0 && !self.options.live {
-            c.rect((margin, y - radius, fill, radius * 2.), radius, RED, 1.);
+            c.rect((margin, y - radius, fill, radius * 2.), radius, ACCENT, 1.);
             let mut last = margin;
             for chapter in &self.info.chapters {
                 let x = margin + ratio(chapter.start) * w;
@@ -281,7 +286,7 @@ impl Transport<'_> {
                 c.circle(
                     (margin + fill, y),
                     if hover || drag { 8. } else { 6.5 },
-                    RED,
+                    ACCENT,
                     1.,
                 );
             }
@@ -303,7 +308,7 @@ impl Transport<'_> {
                 6,
                 21.,
                 BOLD,
-                if hover { RED_TEXT } else { WHITE },
+                if hover { ACCENT } else { WHITE },
                 &end,
             );
         }
@@ -351,19 +356,19 @@ impl Transport<'_> {
         } else {
             r
         };
-        c.circle((x, y), radius, if hover { RED_HOVER } else { RED }, 1.);
+        c.circle((x, y), radius, if hover { FOCUS } else { ACCENT }, 1.);
         if self.paused {
-            c.path((x - 7., y - 10.), 1., WHITE, "m 0 0 l 17 10 0 20");
+            c.path((x - 7., y - 10.), 1., INK, "m 0 0 l 17 10 0 20");
         } else {
             for dx in [-8., 3.] {
-                c.rect((x + dx, y - 10., 5., 20.), 1.3, WHITE, 1.);
+                c.rect((x + dx, y - 10., 5., 20.), 1.3, INK, 1.);
             }
         }
         if self.seekable {
             let gap = if large { 75. } else { 57. };
             for (dx, n) in [(-gap, -10), (gap, 30)] {
                 let hover = self.register(centered(x + dx, y, 46., 48.), Action::Jump(n));
-                skip_icon(c, x + dx, y, n < 0, if hover { RED_TEXT } else { WHITE });
+                skip_icon(c, x + dx, y, n < 0, if hover { ACCENT } else { WHITE });
             }
         }
     }
@@ -376,12 +381,13 @@ impl Transport<'_> {
         c.rect(
             (margin, stop.top(), width, stop.height()),
             10.,
-            if hover { RED } else { WHITE },
+            if hover { ACCENT } else { WHITE },
             if hover { 1. } else { 0.14 },
         );
-        c.rect((margin + 14., y - 8., 16., 16.), 2.5, WHITE, 1.);
+        let ink = if hover { INK } else { WHITE };
+        c.rect((margin + 14., y - 8., 16., 16.), 2.5, ink, 1.);
         if label {
-            c.text((margin + 40., y - 1.), 4, 20., BOLD, WHITE, "Arrêter");
+            c.text((margin + 40., y - 1.), 4, 20., BOLD, ink, "Arrêter");
         }
         let x = stop.right() + 33.;
         let silent = self.muted || self.volume <= 0.;
@@ -400,7 +406,7 @@ impl Transport<'_> {
             5,
             23.,
             ICON,
-            if hover { RED_TEXT } else { WHITE },
+            if hover { ACCENT } else { WHITE },
             glyph,
         );
         let width = (c.w * 0.10).clamp(74., 128.);
@@ -413,13 +419,13 @@ impl Transport<'_> {
         c.rect(
             (start, y - 2., fill, 4.),
             2.,
-            if hover { RED_TEXT } else { WHITE },
+            if hover { ACCENT } else { WHITE },
             1.,
         );
         c.circle(
             (start + fill, y),
             if hover { 6. } else { 5. },
-            if hover { RED_TEXT } else { WHITE },
+            if hover { ACCENT } else { WHITE },
             1.,
         );
         if (hover && c.w >= 730.) || c.w > 940. {
@@ -428,7 +434,7 @@ impl Transport<'_> {
                 4,
                 18.,
                 BOLD,
-                if hover { RED_TEXT } else { LIGHT },
+                if hover { ACCENT } else { LIGHT },
                 &format!("{amount:.0} %"),
             );
         }
@@ -487,7 +493,7 @@ impl Transport<'_> {
                 );
             }
             let color = if hover || selected || rate && self.speed != 1. {
-                RED_TEXT
+                ACCENT
             } else {
                 WHITE
             };
@@ -500,7 +506,7 @@ impl Transport<'_> {
                 icon,
             );
             if self.sub > 0 && action == Action::Menu(Menu::Captions) {
-                c.rect((x - 8., y + 16., 16., 2.5), 1., RED, 1.);
+                c.rect((x - 8., y + 16., 16., 2.5), 1., ACCENT, 1.);
             }
             x -= spacing + pad;
         }
@@ -595,7 +601,7 @@ impl Transport<'_> {
                 5,
                 if step == 0 { 18. } else { 23. },
                 BOLD,
-                if hover { RED_TEXT } else { WHITE },
+                if hover { ACCENT } else { WHITE },
                 text,
             );
         }
@@ -661,7 +667,7 @@ impl Transport<'_> {
                     16.,
                     ICON,
                     if hover {
-                        RED_TEXT
+                        ACCENT
                     } else if active {
                         WHITE
                     } else {
@@ -714,7 +720,7 @@ impl Transport<'_> {
                     0.10,
                 );
             }
-            let ink = if current == i { RED_TEXT } else { WHITE };
+            let ink = if current == i { ACCENT } else { WHITE };
             if current == i {
                 c.text((x + 26., y), 5, 16., ICON, ink, "\u{E73E}");
             }
@@ -726,7 +732,7 @@ impl Transport<'_> {
                 6,
                 18.,
                 BODY,
-                if current == i { RED_TEXT } else { LIGHT },
+                if current == i { ACCENT } else { LIGHT },
                 &detail,
             );
         }

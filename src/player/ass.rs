@@ -4,10 +4,10 @@ use super::Player;
 use std::ffi::{CStr, CString};
 use std::fmt::Write;
 
-pub const WHITE: &str = "FFFFFF";
-pub const LIGHT: &str = "DEDEDE";
-pub const INK: &str = "0D0D0D";
-pub const PANEL: &str = "191919";
+pub const WHITE: &str = "F8F5F2";
+pub const LIGHT: &str = "C2B5AA";
+pub const INK: &str = "251B10";
+pub const PANEL: &str = "231D19";
 pub const BODY: &str = "Segoe UI";
 pub const BOLD: &str = "Segoe UI Semibold";
 pub const ICON: &str = "Segoe MDL2 Assets";

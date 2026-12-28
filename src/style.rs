@@ -4,17 +4,19 @@ use eframe::egui::{
     *,
 };
 pub const BG: Color32 = Color32::from_rgb(17, 20, 25);
-pub const BAR: Color32 = Color32::from_rgb(13, 16, 20);
+pub const BAR: Color32 = BG;
+pub const LINE: Color32 = Color32::from_rgb(48, 55, 64);
 pub const PANEL: Color32 = Color32::from_rgb(25, 29, 35);
 pub const HOVER: Color32 = Color32::from_rgb(36, 42, 50);
 pub const FG: Color32 = Color32::from_rgb(242, 245, 248);
 pub const DIM: Color32 = Color32::from_rgb(170, 181, 194);
 pub const FOCUS: Color32 = Color32::from_rgb(200, 229, 255);
 pub const BORDER: Color32 = Color32::from_rgb(135, 149, 165);
-pub const SELECTED: Color32 = Color32::from_rgb(64, 29, 34);
-pub const RED: Color32 = Color32::from_rgb(242, 21, 37);
-pub const ACCENT: Color32 = Color32::from_rgb(255, 102, 110);
-pub const PALE: Color32 = Color32::from_gray(224);
+pub const SELECTED: Color32 = Color32::from_rgb(40, 50, 60);
+const BRAND_RED: Color32 = Color32::from_rgb(242, 21, 37);
+pub const ACCENT: Color32 = Color32::from_rgb(146, 200, 246);
+pub const ON_ACCENT: Color32 = Color32::from_rgb(16, 27, 37);
+pub const PALE: Color32 = Color32::from_rgb(220, 227, 235);
 pub const ERROR: Color32 = Color32::from_rgb(255, 157, 159);
 pub const DOWNLOAD: &str = "\u{E896}";
 pub const PHOTO: &str = "\u{EB9F}";
@@ -59,7 +61,7 @@ pub fn install_frame(cc: &eframe::CreationContext<'_>) -> bool {
     let rgb = |c: Color32| u32::from_le_bytes([c.r(), c.g(), c.b(), 0]);
     set(DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
     let caption = set(DWMWA_CAPTION_COLOR, rgb(BAR));
-    let border = set(DWMWA_BORDER_COLOR, rgb(HOVER));
+    let border = set(DWMWA_BORDER_COLOR, rgb(LINE));
     let text = set(DWMWA_TEXT_COLOR, rgb(FG));
     caption && border && text
 }
@@ -93,8 +95,10 @@ pub fn install(ctx: &Context) {
     ctx.set_fonts(fonts);
     let mut visuals = Visuals::dark();
     visuals.panel_fill = BG;
-    visuals.window_fill = BAR;
-    visuals.text_cursor.stroke.color = ACCENT;
+    visuals.window_fill = PANEL;
+    visuals.window_stroke = Stroke::new(1_f32, LINE);
+    visuals.extreme_bg_color = BG;
+    visuals.text_cursor.stroke.color = FOCUS;
     visuals.hyperlink_color = ACCENT;
     visuals.override_text_color = Some(FG);
     visuals.selection.bg_fill = SELECTED;
@@ -206,7 +210,7 @@ pub fn logo(ui: &Ui, at: Pos2, size: f32) {
         Align2::LEFT_CENTER,
         "RUSTFLIX",
         FontId::new(size, FontFamily::Name("brand".into())),
-        RED,
+        BRAND_RED,
     );
 }
 pub fn paint_texture(ui: &Ui, rect: Rect, tex: &TextureHandle, round: u8) {
@@ -277,7 +281,7 @@ pub fn selection(ui: &Ui, rect: Rect, tab: bool) {
     } else {
         Rect::from_center_size(rect.left_center() + vec2(1., 0.), vec2(2., 14.))
     };
-    p.rect_filled(mark, 1, RED);
+    p.rect_filled(mark, 1, ACCENT);
 }
 
 pub const PROGRESS_HEIGHT: f32 = 5.;
@@ -291,7 +295,7 @@ pub fn progress_track(ui: &Ui, track: Rect, fraction: f32, background: Color32) 
     if fraction > 0. {
         let filled = track.width() * fraction.min(1.);
         ui.painter()
-            .rect_filled(track.with_max_x(track.left() + filled), 2, RED);
+            .rect_filled(track.with_max_x(track.left() + filled), 2, ACCENT);
     }
 }
 
@@ -314,8 +318,8 @@ pub fn button(ui: &mut Ui, rect: Rect, key: &str, text: &str, symbol: &str, prim
     res.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), text));
     let hover = res.hovered();
     let (fill, color) = match (primary, hover) {
-        (true, true) => (PALE, BG),
-        (true, false) => (FG, BG),
+        (true, true) => (FOCUS, ON_ACCENT),
+        (true, false) => (ACCENT, ON_ACCENT),
         (false, true) => (HOVER, FG),
         (false, false) => (PANEL, FG),
     };
@@ -399,7 +403,7 @@ mod tests {
             .shapes
             .iter()
             .filter_map(|s| match &s.shape {
-                Shape::Rect(r) if r.fill == RED => Some(r.rect.size()),
+                Shape::Rect(r) if r.fill == ACCENT => Some(r.rect.size()),
                 _ => None,
             })
             .collect();
@@ -409,9 +413,12 @@ mod tests {
     #[test]
     fn cinema_palette_keeps_text_and_controls_distinct() {
         assert_ne!(SELECTED, HOVER);
-        assert!(BAR.r() < BG.r() && BG.r() < PANEL.r() && PANEL.r() < HOVER.r());
+        assert_eq!(BAR, BG);
+        assert_eq!(BAR, Color32::from_rgb(17, 20, 25));
+        assert_eq!(ACCENT, Color32::from_rgb(146, 200, 246));
+        assert!(BG.r() < PANEL.r() && PANEL.r() < HOVER.r());
         assert!(FG.g() > DIM.g() && DIM.g() > HOVER.g() + 100);
-        assert!(RED.r() > 225 && RED.g() < 45 && RED.b() < 60);
+        assert!(BRAND_RED.r() > 225 && BRAND_RED.g() < 45 && BRAND_RED.b() < 60);
         let icon = image::load_from_memory(crate::WINDOW_ICON)
             .unwrap()
             .into_rgba8();

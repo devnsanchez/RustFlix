@@ -125,7 +125,7 @@ impl Luma {
                     no = action(ui, "Annuler");
                     yes = ui
                         .add(
-                            Button::new(RichText::new("Confirmer").color(BG).strong())
+                            Button::new(RichText::new("Confirmer").color(ON_ACCENT).strong())
                                 .fill(ACCENT)
                                 .corner_radius(8),
                         )

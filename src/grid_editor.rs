@@ -81,7 +81,7 @@ impl GridEditor {
         }
         let p = ui.painter();
         let fill = if target {
-            Color32::from_rgb(63, 48, 28)
+            SELECTED
         } else if active || (response.hovered() && block.is_some()) {
             PANEL
         } else {
@@ -199,12 +199,12 @@ impl GridEditor {
             && let Some(pointer) = ui.ctx().pointer_interact_pos()
         {
             let p = ui.painter();
-            let name = p.layout_no_wrap(block.title().into(), font(14., true), BG);
+            let name = p.layout_no_wrap(block.title().into(), font(14., true), ON_ACCENT);
             let size = name.size() + vec2(24., 14.);
             let origin = (pointer + vec2(12., 16.)).min(ui.clip_rect().max - size);
             let chip = Rect::from_min_size(origin, size);
             p.rect_filled(chip, 8, ACCENT);
-            p.galley(chip.min + vec2(12., 7.), name, BG);
+            p.galley(chip.min + vec2(12., 7.), name, ON_ACCENT);
         }
     }
 }

@@ -247,7 +247,7 @@ impl Luma {
                 .rect_filled(r, 9, if over { PANEL } else { BAR });
             let check = r.left_center() + vec2(31., 0.);
             ui.painter().circle_filled(check, 13., ACCENT);
-            icon(ui, check, CHECK, 14., BG);
+            icon(ui, check, CHECK, 14., ON_ACCENT);
             let name = format_title(item, true);
             let line = |dy| area(r.left() + 60., r.top() + dy, r.width() - 218., 24.);
             clipped(
