@@ -1,0 +1,12 @@
+/target/
+/dist/
+/update-out/
+/RustPilot-luma-*-windows-x64.msi
+/archive-0.1-web/
+/test-results/
+*.pdb
+*.exe
+*.log
+
+
+/archive-0.2-native/

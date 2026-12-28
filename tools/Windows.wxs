@@ -1,0 +1,76 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="RustFlix" Manufacturer="devnsanchez" Language="1036" Codepage="1252"
+           Version="$(var.Version)" UpgradeCode="E046A193-0F9F-54B1-9125-036BF59A6140" Scope="perUser" InstallerVersion="500" Compressed="yes">
+    <MajorUpgrade DowngradeErrorMessage="Une version plus récente de RustFlix est déjà installée." Schedule="afterInstallInitialize" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Icon Id="RustFlix.ico" SourceFile="$(var.Icon)" />
+    <Property Id="ARPPRODUCTICON" Value="RustFlix.ico" />
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+    <!-- Match only the quoted executable registered by this product. A fresh
+         install, disabled startup or a command from a portable copy must stay untouched. -->
+    <Property Id="PREVIOUS_LUMA_RUN" Hidden="yes" Secure="yes">
+      <RegistrySearch Id="FindLumaRun" Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="Luma Plex" Type="raw" />
+    </Property>
+    <Property Id="PREVIOUS_RUSTFLIX_RUN" Hidden="yes" Secure="yes">
+      <RegistrySearch Id="FindRustFlixRun" Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="RustFlix" Type="raw" />
+    </Property>
+    <SetProperty Id="ExpectedLumaRun" Value="&quot;[LocalAppDataFolder]Programs\Luma Plex\Luma.exe&quot;" Before="CostFinalize" Sequence="both" />
+    <SetProperty Id="ExpectedRustFlixRun" Value="&quot;[LocalAppDataFolder]Programs\RustFlix\RustFlix.exe&quot;" Before="CostFinalize" Sequence="both" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="RustFlix">
+          <Component Id="File1" Guid="03BBA7B6-2CB5-403D-8512-00DE428EC095">
+            <File Id="Exe1" Source="$(var.Dist)\RustFlix.exe" />
+            <RegistryValue Root="HKCU" Key="Software\RustPilot\Installations\luma" Name="Version" Type="string" Value="[ProductVersion]" KeyPath="yes" />
+            <RemoveFolder Id="RemoveAppDir" Directory="INSTALLFOLDER" On="uninstall" />
+            <RemoveFolder Id="RemoveParent" Directory="ProgramsDir" On="uninstall" />
+          </Component>
+          <Component Id="File2" Guid="F41EF106-6815-4A56-9698-926D6A9E3F8C">
+            <File Id="Exe2" Source="$(var.Dist)\DEMARRAGE.txt" />
+            <RegistryValue Root="HKCU" Key="Software\RustPilot\Installations\luma" Name="File2" Type="string" Value="[#Exe2]" KeyPath="yes" />
+          </Component>
+          <Component Id="PreserveStartup" Guid="5E327831-6051-4810-8912-4DD367F2A5D4"
+                     Condition="WIX_UPGRADE_DETECTED AND ((PREVIOUS_LUMA_RUN ~= ExpectedLumaRun AND NOT PREVIOUS_RUSTFLIX_RUN) OR PREVIOUS_RUSTFLIX_RUN ~= ExpectedRustFlixRun)">
+            <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="RustFlix" Type="string" Value="&quot;[#Exe1]&quot;" KeyPath="yes" />
+          </Component>
+          <Component Id="RetireLumaStartup" Guid="B2DDA504-7431-4B9D-B161-9F39644ED01E"
+                     Condition="WIX_UPGRADE_DETECTED AND PREVIOUS_LUMA_RUN ~= ExpectedLumaRun AND (NOT PREVIOUS_RUSTFLIX_RUN OR PREVIOUS_RUSTFLIX_RUN ~= ExpectedRustFlixRun)">
+            <RemoveRegistryValue Id="RemoveLumaRun" Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="Luma Plex" />
+            <RegistryValue Root="HKCU" Key="Software\RustPilot\Installations\luma" Name="StartupMigrated" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <Directory Id="Moteur" Name="moteur">
+            <Component Id="File3" Guid="69BFBC97-39C8-43AA-8D5A-E0B11F4332A3">
+              <File Id="Exe3" Source="$(var.Dist)\moteur\libmpv-2.dll" />
+              <RegistryValue Root="HKCU" Key="Software\RustPilot\Installations\luma" Name="File3" Type="string" Value="[#Exe3]" KeyPath="yes" />
+              <RemoveFolder Id="RemoveEngine" Directory="Moteur" On="uninstall" />
+            </Component>
+            <Component Id="File4" Guid="14073DB0-6109-4F91-94CC-22C44556F7CE">
+              <File Id="Exe4" Source="$(var.Dist)\moteur\ORIGINE.txt" />
+              <RegistryValue Root="HKCU" Key="Software\RustPilot\Installations\luma" Name="File4" Type="string" Value="[#Exe4]" KeyPath="yes" />
+            </Component>
+            <Component Id="File5" Guid="E640780F-7FB4-48A0-9314-F841B9E64153">
+              <File Id="Exe5" Source="$(var.Dist)\moteur\LICENSE.LGPL" />
+              <RegistryValue Root="HKCU" Key="Software\RustPilot\Installations\luma" Name="File5" Type="string" Value="[#Exe5]" KeyPath="yes" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenu" Guid="07D1DBF3-92D4-408B-8214-4B68D1F07BA4">
+        <Shortcut Id="LaunchApp" Name="RustFlix" Target="[#Exe1]" WorkingDirectory="INSTALLFOLDER" Icon="RustFlix.ico" IconIndex="0" />
+        <RegistryValue Root="HKCU" Key="Software\RustPilot\Installations\luma" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <Feature Id="App" Level="1">
+      <ComponentRef Id="File1" />
+      <ComponentRef Id="File2" />
+      <ComponentRef Id="File3" />
+      <ComponentRef Id="File4" />
+      <ComponentRef Id="File5" />
+      <ComponentRef Id="PreserveStartup" />
+      <ComponentRef Id="RetireLumaStartup" />
+      <ComponentRef Id="StartMenu" />
+    </Feature>
+  </Package>
+</Wix>

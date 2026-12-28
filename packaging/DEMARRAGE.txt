@@ -1,0 +1,167 @@
+RustFlix 0.5.3   •   Client indépendant pour Plex   •   Windows x64
+
+Démarrage
+
+1. Installe RustFlix avec le programme d’installation Windows x64.
+2. Ouvre RustFlix depuis le menu Démarrer. Si le PC est déjà associé,
+   passe à l’étape 4.
+3. Clique sur « Associer mon compte ». Scanne le QR code ou saisis le
+   code sur https://plex.tv/link depuis ton téléphone et valide la demande.
+4. Choisis ton profil. Si un PIN est demandé, saisis-le et coche
+   « Mémoriser mon choix » avant de valider pour ouvrir ce profil sans PIN
+   au prochain démarrage.
+   Toute personne qui utilise ta session Windows pourra alors ouvrir ce profil.
+5. Dans « Mes serveurs », coche « Mémoriser mon choix » avant de choisir
+   ton serveur. Il doit être accessible en HTTPS. Une fois connecté, RustFlix
+   retient uniquement l’identifiant Plex du serveur pour ton profil.
+
+RustFlix ouvre directement l’accueil si ton profil est mémorisé ou automatique
+et si ton serveur est mémorisé ou unique. Si ce serveur est indisponible,
+RustFlix affiche la liste et garde ton choix sans ouvrir un autre serveur.
+
+La mise à jour conserve tes profils, tes réglages et tes téléchargements.
+Dans Réglages, choisis « Mettre à jour ». Après confirmation, l’assistant de
+RustApps demande une fermeture normale et relance RustFlix. Termine d’abord
+tes lectures et tes téléchargements.
+
+Dans Réglages > Compte et serveur, coche ou décoche « Ouvrir ce serveur
+au démarrage » sans quitter le serveur actuel. « Changer de serveur » ouvre
+toujours la liste. « Changer de profil » désactive la connexion automatique
+au profil et conserve le serveur choisi pour chaque profil.
+
+Dans Réglages > Windows, tu peux activer « Démarrer avec Windows » et
+« Fermer dans la zone de notification » séparément. Ces options sont aussi
+dans « Réglages Windows » avant la connexion. Si la croix masque RustFlix,
+la lecture et les téléchargements continuent. Clique sur l’icône pour
+retrouver la fenêtre ou fais un clic droit et choisis « Quitter RustFlix ».
+
+RustFlix ne charge ni Plex Web ni navigateur intégré. L’association autorise ce PC
+depuis le site de Plex. RustFlix ne demande jamais le mot de passe de ton compte.
+Windows conserve l’autorisation du compte et, si tu le souhaites, celle du
+profil. RustFlix ne conserve jamais ton PIN. Si Plex refuse l’autorisation du
+profil, saisis à nouveau ton PIN. Réglages > Déconnexion efface les deux
+autorisations de ce PC et les choix de serveur de tous les profils.
+
+Recherche et Watchlist
+
+• Utilise la barre de recherche en haut ou appuie sur Ctrl + K. Saisis le
+  titre d’un film, puis appuie sur Entrée. « Tout Plex » recherche par
+  défaut dans le catalogue Plex, même si ton serveur ne propose pas ce film.
+• Ajoute un film à ta Watchlist Plex directement depuis les résultats.
+  Tu le retrouveras sur les autres appareils connectés au même profil.
+  L’ajout à la Watchlist ne télécharge pas le film et ne donne pas accès
+  à sa lecture.
+• Choisis « Mon serveur » pour chercher uniquement dans les bibliothèques
+  accessibles sur le serveur actif.
+• La Watchlist affiche les films et séries du profil Plex connecté.
+  Ajoute ou retire un titre depuis sa fiche. Depuis un épisode,
+  ce choix concerne la série entière. Une affiche ouvre le titre
+  sur le serveur actif si celui-ci le possède. « Retirer » sous
+  l’affiche agit sur ta Watchlist Plex et conserve les fichiers.
+
+Accueil et bibliothèques
+
+• La navigation en haut donne accès à l’accueil, à la Watchlist et aux
+  bibliothèques du serveur actif, par exemple Films et Séries.
+• « Reprendre la lecture » et « Continuer à regarder » apparaissent
+  en haut de l’accueil dès que Plex propose des titres à reprendre.
+• Ouvre « Mode grille » et glisse un bloc à sa place. Tu peux aussi
+  cliquer sur le bloc puis sur sa destination pour les échanger.
+  Choisis « Réduire » pour libérer une case à côté d’un bloc.
+  Clique sur « Enregistrer » pour garder la disposition sur ce PC.
+  « Réinitialiser » puis « Enregistrer » rétablit l’ordre de départ.
+• L’accueil sépare les films et séries ajoutés récemment. Une série
+  apparaît une seule fois, à la date d’ajout de son épisode le plus
+  récent. Ouvre la série pour afficher ses saisons.
+
+• Ouvre une fiche pour lire, reprendre, noter, indiquer vu ou non vu,
+  ou ajouter un titre à une liste. Tu peux aussi créer et modifier des
+  listes classiques. Ces actions modifient les données sur le serveur.
+• Sur l’accueil ou la fiche d’un épisode, clique sur « Voir la saison »
+  pour parcourir tous les épisodes. « Autres saisons » revient à la série.
+• Lance ou reprends un épisode pour enchaîner les suivants dans la même
+  fenêtre, avec le même volume et le même mode plein écran. À la fin de
+  la saison, RustFlix continue avec la saison numérotée suivante si Plex la
+  propose. Les épisodes spéciaux restent à part.
+• « Tout lire » enchaîne les titres lisibles d’une saison, d’un album,
+  d’une collection ou d’une liste. « Mélanger la page » limite la lecture
+  aléatoire aux titres affichés et conserve l’ordre enregistré sur Plex.
+• Consulte les photos, l’historique et, selon les droits, l’activité.
+  Le propriétaire peut lancer une analyse manuelle d’une bibliothèque.
+• « TV en direct » donne accès aux chaînes et au guide si ton serveur
+  expose un tuner configuré. Cette fonction est expérimentale.
+
+Lecture
+
+• La vidéo s’affiche à la place du catalogue dans la même fenêtre.
+  « Arrêter » ramène à la page d’origine. Pour passer au titre précédent
+  ou suivant, utilise les boutons en haut ou Ctrl + ← et Ctrl + →.
+• Pour un casque ou deux enceintes, garde « Stéréo avec dialogues
+  renforcés » activé dans Réglages > Son. RustFlix répartit les voix du canal
+  central à gauche et à droite sur les pistes 5.1 et 7.1. Si tu utilises
+  un home cinéma multicanal, décoche cette option avant la lecture.
+• La qualité d’origine est sélectionnée par défaut. Choisis une version
+  sur la fiche si plusieurs fichiers sont disponibles. Les parties d’un
+  même titre s’enchaînent et la progression est envoyée au serveur.
+• Si le débit est limité, essaie 720p à 2 Mbit/s ou 1080p à 4 ou 8 Mbit/s
+  depuis la fiche. La conversion sollicite le serveur. L’avance rapide
+  au-delà des données déjà reçues peut être limitée.
+• Dans Réglages, tu peux activer le saut des introductions signalées par
+  Plex pour les épisodes lus en qualité d’origine.
+• Déplace la souris pour afficher les commandes. Un clic sur l’image ou
+  Espace met en pause ou reprend la lecture. Un double-clic, F ou F11
+  bascule le plein écran. M coupe le son et la molette règle le volume.
+• Survole la barre pour repérer un passage. Clique ou fais glisser le
+  curseur pour le rejoindre. Les flèches gauche et droite reculent de
+  10 s et avancent de 30 s. Clique sur la durée pour voir le temps restant.
+• En bas à droite, choisis le chapitre, la piste audio, les sous-titres
+  ou la vitesse selon le média. J et Maj + J changent les sous-titres.
+  Utilise − et + pour ajuster la taille du texte ou le décalage du son
+  et des sous-titres. Clique sur la valeur pour la réinitialiser.
+• « Suivant » passe au prochain titre de la file. La flèche de retour
+  et Q arrêtent la lecture et la file. Échap ferme d’abord le menu ouvert,
+  puis quitte le plein écran ou le lecteur si tu es déjà en mode fenêtre.
+  Dans le catalogue, F11 bascule le plein écran et Échap revient en arrière.
+
+Hors ligne
+
+• Utilise « Télécharger » dans la fiche ou le lecteur, ou la flèche à
+  côté de l’épisode dans la saison. RustFlix copie les originaux constitués
+  d’un seul fichier, si le serveur l’autorise pour ce profil.
+• « Télécharger la saison » ajoute les épisodes dans l’ordre, sans
+  doublons. Jusqu’à trois titres se téléchargent en même temps. Les
+  suivants démarrent dès qu’une place se libère. Tu peux arrêter la
+  lecture, mais garde RustFlix ouvert pour terminer la file.
+• Si une bibliothèque partagée ne permet pas de télécharger, demande
+  au propriétaire de vérifier « Autoriser les téléchargements » dans
+  les restrictions Plex. Reconnecte ensuite le serveur dans les réglages.
+• La flèche de la barre du haut ouvre « Téléchargements ». Dans « En cours »,
+  tu peux suivre chaque transfert, l’annuler ou retirer un épisode en attente.
+  « Tout annuler » vide la file et garde les copies terminées. Une copie
+  prête apparaît en haut de « Terminés ». Sélectionne sa ligne pour la lire,
+  la reprendre ou la supprimer.
+  Pour un profil protégé, RustFlix vérifie la connexion en ligne même si tu as
+  mémorisé ton choix. Le démarrage hors connexion reste réservé aux profils
+  sans PIN.
+• En cas d’échec de connexion, choisis « Mes téléchargements ».
+  Pour démarrer sans réseau, lance RustFlix.exe --hors-ligne.
+• Les épisodes téléchargés d’une même saison s’enchaînent dans l’ordre.
+  La lecture s’arrête si le numéro suivant manque ou apparaît en double.
+• La position hors ligne reste locale. Les copies ne sont pas chiffrées.
+  Elles restent dans %LOCALAPPDATA%\Luma-Plex\Downloads après déconnexion.
+  Sur un PC partagé, supprime tes copies depuis RustFlix avant de te déconnecter
+  ou utilise une session Windows séparée.
+
+Consommation
+
+Le moteur est chargé à la première lecture. L’accélération matérielle est
+utilisée si possible. Réglages > Mémoire > Réduire les mémoires tampons
+réduit le cache d’affiches de 32 à 16 Mio et la lecture anticipée de 64 à
+24 Mio. En cas de coupures, désactive cette option. Les réglages du lecteur
+s’appliquent à l’ouverture du prochain média ou de la prochaine file.
+
+La lecture utilise tes bibliothèques personnelles et tes copies locales.
+La recherche « Tout Plex » dépend des titres référencés par Plex pour ton
+profil. La programmation d’enregistrements TV et l’administration complète
+du serveur restent indisponibles. Le dossier moteur contient la licence et
+la provenance de libmpv.

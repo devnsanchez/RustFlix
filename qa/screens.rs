@@ -1,0 +1,415 @@
+// Render actual native widgets over fictional data. No credential lookup or real server.
+use super::*;
+use eframe::App;
+use serde_json::json;
+use winit::platform::windows::EventLoopBuilderExtWindows;
+
+fn sample(ctx: &Context) -> Luma {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join("qa")
+        .join(uuid::Uuid::new_v4().simple().to_string());
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut app = Luma::initial(ctx, dir).unwrap();
+    app.starting = false;
+    app.screen = Screen::Library;
+    app.info = json!({"name":"Salon","mode":"À distance","sections":[{"id":"11","title":"Films","kind":"movie"},{"id":"12","title":"Séries","kind":"show"}]});
+    let collection:Vec<Value>=["La dernière séance","Le lac des brumes","Aurore","La traversée","Sous les étoiles","Escapade"].iter().enumerate().map(|(i,name)|
+        json!({"title":name,"id":(i+1).to_string(),"kind":"movie","year":2024,"quality":"4K","offset":424000,"duration":6005000,"summary":"Dans un village de montagne, un projectionniste prépare une séance en plein air au bord du lac.","genres":"Drame · Aventure"})
+    ).collect();
+    let shows: Vec<Value> = [
+        "Rivages",
+        "Cap Nord",
+        "L’atelier",
+        "Les falaises",
+        "Horizons",
+        "Reflets",
+        "Le col",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, name)| json!({"title":name,"id":(i+10).to_string(),"kind":"show","year":2024}))
+    .collect();
+    app.data = Arc::new(
+        json!({"resume":{"items":[season()["items"][1]]},"recentMovies":{"items":collection},"recentShows":{"items":shows}}),
+    );
+    app
+}
+
+fn season() -> Value {
+    let rows = [
+        (
+            "Le phare",
+            "De retour sur l’île, Léa retrouve le carnet de bord de son grand-père.",
+        ),
+        (
+            "La carte oubliée",
+            "Une annotation en marge du carnet indique le chemin d’une crique inaccessible à marée haute.",
+        ),
+        (
+            "Les grandes marées",
+            "Le village se prépare à affronter une tempête venue du large.",
+        ),
+        (
+            "Un signal dans la nuit",
+            "La radio du phare capte un étrange appel.",
+        ),
+        (
+            "Le passage",
+            "Léa et Paul partent explorer les grottes de la côte.",
+        ),
+        (
+            "Le retour des bateaux",
+            "Au petit matin, les premières voiles apparaissent à l’horizon.",
+        ),
+    ];
+    let items = rows
+        .iter()
+        .enumerate()
+        .map(|(i, (name, summary))| {
+            json!({
+                "title":name,"id":(i+21).to_string(),"kind":"episode","summary":summary,
+                "show":"Rivages","showId":"10","season":2,"seasonId":"12","episode":i+1,
+                "duration":2680000+i*39000,"watched":i==0,"offset":if i==1 {941000} else {0},
+            })
+        })
+        .collect::<Vec<_>>();
+    json!({"items":items, "total":rows.len()})
+}
+
+// Exercise the native layout without a window or input events. The test only
+// keeps the visible text bounds from the in-memory egui layout pass.
+fn layout(ctx: &Context, app: &mut Luma, height: f32) -> Vec<(String, Rect)> {
+    let input = RawInput {
+        screen_rect: Some(area(0., 0., 1280., height)),
+        ..Default::default()
+    };
+    ctx.run(input, |ctx| {
+        CentralPanel::default()
+            .frame(Frame::NONE.fill(BG))
+            .show(ctx, |ui| app.catalog(ui, ui.max_rect()));
+    })
+    .shapes
+    .into_iter()
+    .filter_map(|s| {
+        let Shape::Text(text) = s.shape else {
+            return None;
+        };
+        let rect = Rect::from_min_size(text.pos, text.galley.size());
+        s.clip_rect
+            .contains(rect.center())
+            .then(|| (text.galley.text().to_owned(), rect))
+    })
+    .collect()
+}
+
+fn visible(labels: &[(String, Rect)], text: &str) -> Rect {
+    labels
+        .iter()
+        .find_map(|(name, rect)| (name == text).then_some(*rect))
+        .unwrap_or_else(|| panic!("Missing visible label {text:?}"))
+}
+
+#[test]
+fn actual_egui_navigation() {
+    let ctx = Context::default();
+    let mut app = sample(&ctx);
+    let home = app.data.clone();
+    let top = layout(&ctx, &mut app, 810.);
+    let mut right = 0.;
+    for title in [
+        "Accueil",
+        "Films",
+        "Séries",
+        "Watchlist",
+        "Parcourir",
+        "Tout Plex",
+    ] {
+        let rect = visible(&top, title);
+        assert!(
+            rect.left() >= right && rect.right() <= 1280.,
+            "{title}: {rect:?}"
+        );
+        right = rect.right();
+    }
+    let films = catalog::navigation(&app.info, false)
+        .find(|(mode, _, name, _)| *mode == "section" && *name == "Films")
+        .map(|(mode, id, name, _)| View::new(mode, name).with_id(id))
+        .unwrap();
+    app.open(films, false);
+    assert_eq!(app.view, View::new("section", "Films").with_id("11"));
+    app.data = Arc::new(home["recentMovies"].clone());
+    app.screen = Screen::Settings;
+    visible(&layout(&ctx, &mut app, 810.), "Réglages");
+    app.back();
+    assert!(app.screen == Screen::Library);
+    assert_eq!(app.view.id, "11");
+    app.open(View::new("home", "Accueil"), false);
+    app.data = home;
+    let labels = layout(&ctx, &mut app, 810.);
+    assert!(visible(&labels, "Détails").right() < visible(&labels, "Voir la saison").left());
+    let episode = &app.data["resume"]["items"][0];
+    let detail = catalog::next_view(episode);
+    app.open(detail, true);
+    assert_eq!(app.view.mode, "detail");
+    assert_eq!(app.view.id, "22");
+}
+
+#[test]
+fn season_from_home_episode_and_show() {
+    let ctx = Context::default();
+    let mut app = sample(&ctx);
+    let episodes = season();
+    app.data = Arc::new(json!({"resume":{"items":[episodes["items"][1]]}}));
+    visible(&layout(&ctx, &mut app, 810.), "Voir la saison");
+    let expected = View::new("season", "Rivages — Saison 2").with_id("12");
+    app.open(catalog::season_view(&app.data["resume"]["items"][0]), true);
+    assert_eq!(app.view, expected);
+    app.data = Arc::new(episodes.clone());
+    visible(&layout(&ctx, &mut app, 810.), "La carte oubliée");
+    app.pilot_request("catalog.select", &json!({"id":"22"}), &ctx)
+        .unwrap();
+    assert_eq!(app.view.mode, "detail");
+    assert_eq!(app.view.id, "22");
+    app.data = Arc::new(episodes["items"][1].clone());
+    visible(&layout(&ctx, &mut app, 810.), "Voir la saison");
+    app.open(catalog::season_view(&app.data), true);
+    assert_eq!(app.view, expected);
+    app.data = Arc::new(episodes);
+    visible(&layout(&ctx, &mut app, 810.), "Autres saisons");
+    let episode = &app.data["items"][0];
+    let show = View::new("children", value(episode, "show")).with_id(value(episode, "showId"));
+    app.open(show, true);
+    assert_eq!(app.view, View::new("children", "Rivages").with_id("10"));
+    app.data = Arc::new(
+        json!({"items":[{"kind":"season","id":"12","title":"Saison 2","show":"Rivages"}]}),
+    );
+    app.pilot_request("catalog.select", &json!({"id":"12"}), &ctx)
+        .unwrap();
+    assert_eq!(app.view, expected);
+}
+
+#[test]
+fn last_episode_is_reachable_without_a_page_change() {
+    let ctx = Context::default();
+    let mut app = sample(&ctx);
+    app.view = View::new("season", "Saison 1").with_id("100");
+    let items = (1..=62)
+        .map(|i| json!({"kind":"episode", "episode":i, "title":format!("Partie {i}"), "id":i.to_string()}))
+        .collect::<Vec<_>>();
+    app.data = Arc::new(json!({"items":items, "total":62}));
+    let first = layout(&ctx, &mut app, 810.);
+    visible(&first, "Partie 1");
+    assert!(!first.iter().any(|(title, _)| title == "Partie 62"));
+
+    // Expand the in-memory viewport to measure every row in the same list.
+    let all = layout(&ctx, &mut app, 8192.);
+    let mut bottom = 0.;
+    for i in 1..=62 {
+        let rect = visible(&all, &format!("Partie {i}"));
+        assert!(rect.top() > bottom);
+        bottom = rect.bottom();
+    }
+    assert!(bottom > 810. && bottom <= 8192.);
+    assert_eq!(app.view.start, 0);
+    assert!(app.data["next"].is_null());
+    app.pilot_request("catalog.select", &json!({"id":"62"}), &ctx)
+        .unwrap();
+    assert_eq!(app.view.mode, "detail");
+    assert_eq!(app.view.id, "62");
+}
+struct Capture {
+    app: Luma,
+    step: usize,
+    waiting: bool,
+}
+impl App for Capture {
+    fn update(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
+        let names = [
+            "accueil-natif",
+            "reglages-natifs",
+            "association-fictive",
+            "profils-fictifs",
+            "catalogue-natif",
+            "fiche-native",
+            "tv-native",
+            "playlist-native",
+            "episode-natif",
+            "saison-native",
+            "offline-natif",
+            "confirmation-native",
+        ];
+        let snap = ctx.input(|i| {
+            i.events.iter().find_map(|e| {
+                if let Event::Screenshot { image, .. } = e {
+                    Some(image.clone())
+                } else {
+                    None
+                }
+            })
+        });
+        if let Some(img) = snap {
+            let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("target")
+                .join("qa")
+                .join(format!("{}.png", names[self.step]));
+            let rgba: Vec<u8> = img.pixels.iter().flat_map(|p| p.to_array()).collect();
+            image::save_buffer(
+                path,
+                &rgba,
+                img.width() as u32,
+                img.height() as u32,
+                image::ColorType::Rgba8,
+            )
+            .unwrap();
+            self.step += 1;
+            self.waiting = false;
+            if self.step == names.len() {
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+                return;
+            }
+            match self.step {
+                1 => self.app.screen = Screen::Settings,
+                2 => {
+                    self.app.screen = Screen::Pair;
+                    self.app.code = "TEST".into();
+                    self.app.qr = qr_texture(ctx, "TEST");
+                }
+                3 => {
+                    self.app.screen = Screen::Profiles;
+                    self.app.choices = vec![
+                        json!({"id":"1","title":"Salon","protected":false}),
+                        json!({"id":"2","title":"Famille","protected":true}),
+                    ];
+                }
+                4 => {
+                    self.app.screen = Screen::Library;
+                    self.app.view = View::new("section", "Films").with_id("11");
+                    self.app.data =
+                        Arc::new(json!({"items":self.app.data["recentMovies"]["items"],"total":6}));
+                }
+                5 => {
+                    self.app.view = View::new("detail", "Fiche");
+                    self.app.server = Some(Server::local("http://127.0.0.1:1", "demo"));
+                    self.app.extra.root = Some(self.app.prefs.parent().unwrap().to_owned());
+                    let mut m = self.app.data["items"][0].clone();
+                    m["versions"] = json!([{"label":"Version 1 · 4K · HEVC · MKV","index":0,"subtitles":2,"parts":1},{"label":"Version 2 · 1080p · H264","index":1}]);
+                    self.app.data = Arc::new(m);
+                }
+                6 => {
+                    self.app.view = View::new("channels", "Télévision du salon")
+                        .with_id("tv.plex.providers.epg.cloud:23");
+                    self.app.data = Arc::new(
+                        json!({"items":[{"number":"1","title":"Rivages","key":"demo","hd":true},{"number":"2","title":"Sommets","key":"demo2","hd":false}],"total":2}),
+                    );
+                }
+                7 => {
+                    self.app.view = View::new("playlist", "Randonnée").with_id("32");
+                    self.app.data = Arc::new(
+                        json!({"items":[{"title":"La mer","kind":"track","show":"Ma musique","playlistItem":"12","duration":198000},{"title":"La montagne","kind":"track","show":"Ma musique","playlistItem":"13","duration":222000}],"total":2}),
+                    );
+                    let mut job =
+                        DownloadJob::new(json!({"id":"42","title":"Fichier de démonstration"}));
+                    job.transfer.bytes = 130;
+                    job.transfer.total = 400;
+                    self.app.extra.downloads.active.push(job);
+                }
+                8 => {
+                    self.app.extra.downloads.active.clear();
+                    self.app.view = View::new("detail", "La carte oubliée").with_id("22");
+                    self.app.data = Arc::new(season()["items"][1].clone());
+                }
+                9 => {
+                    self.app.view = View::new("season", "Rivages — Saison 2").with_id("12");
+                    self.app.data = Arc::new(season());
+                }
+                10 => {
+                    self.app.view = View::new("file", "Fichier").with_id("20");
+                    self.app.server = None;
+                    self.app.extra.local = true;
+                    self.app.info = json!({"name":"Sur ce PC","mode":"Hors connexion"});
+                    self.app.data = Arc::new(
+                        json!({"title":"Promenade","bytes":241555000,"kind":"movie","duration":4000000}),
+                    );
+                }
+                11 => {
+                    self.app.extra.confirm = Some(extras::Confirm::RemoveFile("20".into()));
+                }
+                _ => {}
+            }
+        }
+        self.app.update(ctx, frame);
+        if !self.waiting {
+            self.waiting = true;
+            ctx.send_viewport_cmd(ViewportCommand::Screenshot(UserData::default()));
+        }
+        ctx.request_repaint_after(Duration::from_millis(50));
+    }
+}
+// Optional benchmark in the native test harness, outside the shipped binary.
+// The same app, offline stream and playback worker handle this silent clip.
+struct Watch {
+    app: Luma,
+    started: Instant,
+}
+impl Watch {
+    fn new(ctx: &Context) -> Self {
+        let mut app = sample(ctx);
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/qa/mesure-lecture");
+        let item = crate::offline::find(&root, "1").unwrap();
+        app.extra.local = true;
+        app.extra.root = Some(root);
+        app.settings.small_cache = true;
+        app.info = json!({"name":"Sur ce PC","mode":"Hors connexion"});
+        app.view = View::new("file", "Test local").with_id("1");
+        app.data = Arc::new(item);
+        Self {
+            app,
+            started: Instant::now(),
+        }
+    }
+}
+impl App for Watch {
+    fn update(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
+        if self.app.settings.surface.is_none() {
+            self.app.settings.surface = crate::player::Surface::from_frame(frame, ctx);
+            assert!(self.app.settings.surface.is_some());
+            self.app.launch(&self.app.data.clone(), true);
+        }
+        self.app.update(ctx, frame);
+        assert!(self.app.error.is_empty(), "{}", self.app.error);
+        if self.app.playing.is_empty() {
+            assert!(self.started.elapsed() >= Duration::from_secs(35));
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        } else {
+            assert!(self.started.elapsed() < Duration::from_secs(65));
+            ctx.request_repaint_after(Duration::from_secs(3));
+        }
+    }
+}
+#[test]
+#[ignore = "Visual QA only, opens a temporary window and saves simulated screens to target/qa"]
+fn visual_check() {
+    let options = eframe::NativeOptions {
+        viewport: ViewportBuilder::default().with_inner_size([1180., 740.]),
+        event_loop_builder: Some(Box::new(|builder| {
+            builder.with_any_thread(true);
+        })),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "RustFlix QA — Données fictives",
+        options,
+        Box::new(|cc| {
+            if std::env::var("LUMA_QA_MESURE").as_deref() == Ok("1080p") {
+                return Ok(Box::new(Watch::new(&cc.egui_ctx)));
+            }
+            Ok(Box::new(Capture {
+                app: sample(&cc.egui_ctx),
+                step: 0,
+                waiting: false,
+            }))
+        }),
+    )
+    .unwrap();
+}

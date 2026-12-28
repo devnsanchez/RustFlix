@@ -1,0 +1,1067 @@
+//! Local copies of personal media. The caller supplies one private directory
+//! per authenticated profile and server. Only a download action touches Plex.
+use crate::{
+    library,
+    server::{self, Server},
+};
+use reqwest::{Method, StatusCode, header};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeSet, HashSet},
+    fs::{self, File, OpenOptions},
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant, SystemTime},
+};
+use uuid::Uuid;
+
+#[path = "offline_stream.rs"]
+mod offline_stream;
+pub use offline_stream::LocalStream;
+
+pub const CANCELLED: &str = "Téléchargement annulé.";
+const BUSY: &str = "Ce titre est déjà en cours de téléchargement.";
+const INVALID: &str = "Copie locale absente ou incomplète.";
+const STORAGE: &str =
+    "Impossible d’écrire le téléchargement. Vérifiez le dossier et l’espace disponible.";
+const DENIED: &str = "Le téléchargement n’est pas autorisé pour ce profil ou ce serveur.";
+const PREFIX: &str = "luma-media-";
+const SCHEMA: &str = "luma/offline/1";
+const INDEX: &str = "media.json";
+const DATA: &str = "content.bin";
+const TEMP: &str = "content.part";
+const PAGE: usize = library::PAGE_SIZE as usize;
+const MAX_INDEX: u64 = 16 * 1024;
+static EDIT: Mutex<()> = Mutex::new(());
+static ACTIVE: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+// Store selected scalar fields only. No account data, server URLs, media paths,
+// request headers or raw Plex metadata may reach a manifest.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Record {
+    schema: String,
+    added: u64,
+    id: String,
+    kind: String,
+    title: String,
+    show: String,
+    quality: String,
+    year: Option<u64>,
+    season: Option<u64>,
+    episode: Option<u64>,
+    duration: u64,
+    offset: u64,
+    bytes: u64,
+}
+
+fn number(id: &str) -> Result<u64, String> {
+    id.parse::<u64>()
+        .ok()
+        .filter(|n| *n > 0 && n.to_string() == id)
+        .ok_or("Identifiant de téléchargement invalide.".into())
+}
+fn accepted(kind: &str) -> bool {
+    matches!(kind, "movie" | "episode" | "track")
+}
+fn text(v: &Value, limit: usize) -> String {
+    let s: String = v
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(limit)
+        .collect();
+    if s.contains("://") || s.to_ascii_lowercase().contains("x-plex-token") {
+        String::new()
+    } else {
+        s
+    }
+}
+impl Record {
+    fn new(item: &Value) -> Result<Self, String> {
+        let id = item["id"].as_str().ok_or("Identifiant manquant.")?;
+        number(id)?;
+        let kind = item["kind"]
+            .as_str()
+            .filter(|s| accepted(s))
+            .ok_or("Choisissez un film, un épisode ou un morceau.")?;
+        let title = text(&item["title"], 512);
+        let duration = item["duration"].as_u64().unwrap_or(0);
+        let offset = item["offset"]
+            .as_u64()
+            .filter(|pos| *pos < duration)
+            .unwrap_or(0);
+        Ok(Self {
+            schema: SCHEMA.into(),
+            added: 0,
+            id: id.into(),
+            kind: kind.into(),
+            title: if title.is_empty() {
+                format!("Média {id}")
+            } else {
+                title
+            },
+            show: text(&item["show"], 512),
+            quality: text(&item["quality"], 32),
+            year: item["year"].as_u64(),
+            season: item["season"].as_u64(),
+            episode: item["episode"].as_u64(),
+            duration,
+            offset,
+            bytes: 0,
+        })
+    }
+    fn value(self) -> Value {
+        json!({"id":self.id,"kind":self.kind,"title":self.title,"show":self.show,
+            "quality":self.quality,"year":self.year,"season":self.season,"episode":self.episode,
+            "duration":self.duration,"offset":self.offset,"bytes":self.bytes})
+    }
+    fn write(&self, dir: &Path) -> Result<(), String> {
+        let bytes = serde_json::to_vec(self).map_err(|_| STORAGE)?;
+        if bytes.len() as u64 > MAX_INDEX {
+            return Err(STORAGE.into());
+        }
+        let tmp = dir.join(format!("{}.part", Uuid::new_v4()));
+        let mut file = File::create_new(&tmp).map_err(|_| STORAGE)?;
+        let result = file.write_all(&bytes).and_then(|_| file.sync_all());
+        drop(file);
+        if result
+            .and_then(|_| fs::rename(&tmp, dir.join(INDEX)))
+            .is_err()
+        {
+            let _ = fs::remove_file(tmp);
+            return Err(STORAGE.into());
+        }
+        Ok(())
+    }
+}
+
+fn metadata(path: &Path) -> Result<fs::Metadata, String> {
+    let meta = fs::symlink_metadata(path).map_err(|_| INVALID)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // Reject all reparse points, including directory junctions.
+        if meta.file_attributes() & 0x400 != 0 {
+            return Err(INVALID.into());
+        }
+    }
+    if meta.is_symlink() {
+        return Err(INVALID.into());
+    }
+    Ok(meta)
+}
+fn dir_for(root: &Path, id: &str) -> Result<PathBuf, String> {
+    let id = number(id)?;
+    if !metadata(root)?.is_dir() {
+        return Err(INVALID.into());
+    }
+    Ok(root.join(format!("{PREFIX}{id}")))
+}
+fn stored(root: &Path, id: &str) -> Result<(Record, PathBuf), String> {
+    let dir = dir_for(root, id)?;
+    if !metadata(&dir)?.is_dir() {
+        return Err(INVALID.into());
+    }
+    let path = dir.join(INDEX);
+    let meta = metadata(&path)?;
+    if !meta.is_file() || meta.len() > MAX_INDEX {
+        return Err(INVALID.into());
+    }
+    let mut buffer = Vec::with_capacity(meta.len() as usize);
+    File::open(path)
+        .map_err(|_| INVALID)?
+        .take(MAX_INDEX + 1)
+        .read_to_end(&mut buffer)
+        .map_err(|_| INVALID)?;
+    let rec: Record = serde_json::from_slice(&buffer).map_err(|_| INVALID)?;
+    if rec.schema != SCHEMA || rec.id != id || !accepted(&rec.kind) || rec.bytes == 0 {
+        return Err(INVALID.into());
+    }
+    let data = metadata(&dir.join(DATA))?;
+    if !data.is_file() || data.len() != rec.bytes {
+        return Err(INVALID.into());
+    }
+    Ok((rec, dir))
+}
+fn open_file(root: &Path, id: &str) -> Result<File, String> {
+    let (rec, dir) = stored(root, id)?;
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_SHARE_READ only while playing; do not follow a replaced link.
+        options.share_mode(1).custom_flags(0x0020_0000);
+    }
+    let file = options.open(dir.join(DATA)).map_err(|_| INVALID)?;
+    let meta = file.metadata().map_err(|_| INVALID)?;
+    if !meta.is_file() || meta.len() != rec.bytes {
+        return Err(INVALID.into());
+    }
+    Ok(file)
+}
+
+pub fn find(root: &Path, id: &str) -> Result<Value, String> {
+    stored(root, id).map(|(rec, _)| rec.value())
+}
+fn visit(root: &Path, mut add: impl FnMut(u64, Record)) -> Result<(), String> {
+    if root.try_exists().map_err(|_| INVALID)? {
+        if !metadata(root)?.is_dir() {
+            return Err(INVALID.into());
+        }
+        for entry in fs::read_dir(root).map_err(|_| INVALID)? {
+            let name = entry.map_err(|_| INVALID)?.file_name();
+            if let Some(id) = name.to_str().and_then(|n| n.strip_prefix(PREFIX))
+                && let Ok(n) = number(id)
+                && let Ok((rec, _)) = stored(root, id)
+            {
+                add(n, rec);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// All valid copies in this profile, including those beyond the first page.
+pub fn completed_ids(root: &Path) -> Result<HashSet<String>, String> {
+    let mut ids = HashSet::new();
+    visit(root, |_, rec| {
+        ids.insert(rec.id);
+    })?;
+    Ok(ids)
+}
+
+// Downloads store the series title and episode numbers, without Plex
+// parent IDs. Stop at any gap or ambiguity within this profile and season.
+pub fn neighbors(
+    root: &Path,
+    id: &str,
+    history_limit: usize,
+) -> Result<(Vec<Value>, Vec<Value>), String> {
+    let (active, _) = stored(root, id)?;
+    let (Some(season), Some(current)) = (active.season, active.episode) else {
+        return Ok(Default::default());
+    };
+    if active.kind != "episode" || active.show.is_empty() {
+        return Ok(Default::default());
+    }
+    let mut matches = std::collections::BTreeMap::new();
+    visit(root, |_, rec| {
+        if rec.kind == "episode"
+            && rec.show == active.show
+            && rec.season == Some(season)
+            && let Some(n) = rec.episode
+            && n >= current.saturating_sub(history_limit as u64)
+        {
+            matches
+                .entry(n)
+                .and_modify(|slot| *slot = None)
+                .or_insert(Some(rec));
+        }
+    })?;
+    // Both directions use the same validated profile scan. An ambiguous
+    // current episode makes it impossible to pick either adjacent series.
+    if matches
+        .remove(&current)
+        .flatten()
+        .is_none_or(|m| m.id != id)
+    {
+        return Ok(Default::default());
+    }
+    let mut before = Vec::new();
+    for n in (0..current).rev().take(history_limit) {
+        let Some(Some(record)) = matches.remove(&n) else {
+            break;
+        };
+        before.push(record.value());
+    }
+    before.reverse();
+    let mut after = Vec::new();
+    let mut index = current;
+    while let Some(n) = index.checked_add(1)
+        && let Some(Some(record)) = matches.remove(&n)
+    {
+        after.push(record.value());
+        index = n;
+    }
+    Ok((before, after))
+}
+
+pub fn page(root: &Path, start: u32) -> Result<Value, String> {
+    let mut entries = Vec::new();
+    visit(root, |n, rec| entries.push((rec.added, n)))?;
+    // Sort only two integers per copy; retain metadata for one page at a time.
+    entries.sort_unstable_by(|a, b| b.cmp(a));
+    let total = entries.len();
+    let start = start as usize;
+    let items: Vec<_> = entries
+        .iter()
+        .skip(start)
+        .take(PAGE)
+        .filter_map(|(_, n)| find(root, &n.to_string()).ok())
+        .collect();
+    let end = start.saturating_add(PAGE);
+    Ok(json!({"items":items,"total":total,"next":(end<total).then_some(end)}))
+}
+pub fn set_offset(root: &Path, id: &str, offset: u64) -> Result<(), String> {
+    let _guard = EDIT.lock().map_err(|_| STORAGE)?;
+    let (mut rec, dir) = stored(root, id)?;
+    rec.offset = if rec.duration != 0 && offset >= rec.duration {
+        0
+    } else {
+        offset
+    };
+    rec.write(&dir)
+}
+pub fn remove(root: &Path, id: &str) -> Result<(), String> {
+    let _guard = EDIT.lock().map_err(|_| STORAGE)?;
+    let (_, dir) = stored(root, id)?;
+    // Refuse ambiguous directories. Never remove recursively or take any path
+    // from a title, manifest or server value.
+    for entry in fs::read_dir(&dir).map_err(|_| INVALID)? {
+        let name = entry.map_err(|_| INVALID)?.file_name();
+        if name != DATA && name != INDEX {
+            return Err("Ce dossier contient d’autres fichiers. Suppression refusée.".into());
+        }
+    }
+    fs::remove_file(dir.join(DATA))
+        .map_err(|_| "Impossible de supprimer la copie. Arrêtez la lecture puis réessayez.")?;
+    fs::remove_file(dir.join(INDEX))
+        .and_then(|_| fs::remove_dir(dir))
+        .map_err(|_| "Le média a été supprimé mais le dossier est resté sur le disque.".into())
+}
+
+struct Staging(PathBuf);
+impl Drop for Staging {
+    fn drop(&mut self) {
+        if metadata(&self.0).is_ok_and(|m| m.is_dir()) {
+            for name in [TEMP, DATA, INDEX] {
+                let _ = fs::remove_file(self.0.join(name));
+            }
+            let _ = fs::remove_dir(&self.0);
+        }
+    }
+}
+
+struct Lease(PathBuf);
+impl Lease {
+    fn acquire(root: &Path, id: &str) -> Result<Self, String> {
+        // The profile directory and numeric id have already passed dir_for.
+        // Normalize the existing directory only, never the untrusted target.
+        let key = fs::canonicalize(root).map_err(|_| STORAGE)?.join(id);
+        if !ACTIVE.lock().map_err(|_| STORAGE)?.insert(key.clone()) {
+            return Err(BUSY.into());
+        }
+        Ok(Self(key))
+    }
+}
+impl Drop for Lease {
+    fn drop(&mut self) {
+        ACTIVE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.0);
+    }
+}
+enum Event {
+    Size(u64),
+    Bytes(Vec<u8>),
+    Done,
+}
+type Packet = Result<Event, String>;
+
+fn source(
+    server: &Server,
+    id: &str,
+    version: Option<usize>,
+    tx: &mpsc::SyncSender<Packet>,
+) -> Result<(), String> {
+    let path = if let Some(index) = version {
+        let plan = crate::media::plan(server, id, Some(index))?;
+        let [part] = plan.parts.as_slice() else {
+            return Err("Le téléchargement de plusieurs parties n’est pas disponible.".into());
+        };
+        part.path.clone()
+    } else {
+        library::part(server, id)?
+    };
+    if !library::valid_part_path(&path) {
+        return Err("Chemin de téléchargement invalide.".into());
+    }
+    // Sending this marker detects cancellation during the metadata request.
+    tx.send(Ok(Event::Size(0))).map_err(|_| CANCELLED)?;
+    let mut reply = server::checked(
+        server
+            .request(Method::GET, &path)?
+            .query(&[("download", "1")])
+            .header(header::ACCEPT_ENCODING, "identity")
+            .send(),
+    )?;
+    if reply.status() != StatusCode::OK
+        || reply.headers().contains_key(header::CONTENT_RANGE)
+        || reply
+            .headers()
+            .get(header::CONTENT_ENCODING)
+            .is_some_and(|v| v != "identity")
+        || reply.headers().get(header::CONTENT_TYPE).is_some_and(|v| {
+            let mime = v
+                .to_str()
+                .unwrap_or("")
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            !(mime.starts_with("video/")
+                || mime.starts_with("audio/")
+                || matches!(
+                    mime.as_str(),
+                    "application/octet-stream" | "application/ogg" | "application/x-matroska"
+                ))
+        })
+    {
+        return Err("Plex n’a pas renvoyé un fichier multimédia complet.".into());
+    }
+    // A close-delimited body cannot distinguish a complete file from a lost
+    // connection. Accept only an explicit length or HTTP chunk framing.
+    let total = match reply.content_length() {
+        Some(len) => len,
+        None if reply
+            .headers()
+            .get(header::TRANSFER_ENCODING)
+            .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"chunked")) =>
+        {
+            0
+        }
+        None => return Err("Plex n’a pas précisé la taille du fichier.".into()),
+    };
+    tx.send(Ok(Event::Size(total))).map_err(|_| CANCELLED)?;
+    let mut buffer = [0; 65536];
+    loop {
+        let n = reply
+            .read(&mut buffer)
+            .map_err(|_| "Connexion interrompue pendant le téléchargement.")?;
+        if n == 0 {
+            break;
+        }
+        tx.send(Ok(Event::Bytes(buffer[..n].to_vec())))
+            .map_err(|_| CANCELLED)?;
+    }
+    Ok(())
+}
+
+pub fn download(
+    root: &Path,
+    server: &Server,
+    item: &Value,
+    cancel: &AtomicBool,
+    mut progress: impl FnMut(u64, u64),
+) -> Result<(), String> {
+    if !server.can_download() {
+        return Err(DENIED.into());
+    }
+    let check = || {
+        if cancel.load(Ordering::Acquire) {
+            Err(CANCELLED.to_owned())
+        } else {
+            Ok(())
+        }
+    };
+    check()?;
+    let mut rec = Record::new(item)?;
+    let version = match item.get("version") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            v.as_u64()
+                .and_then(|v| usize::try_from(v).ok())
+                .ok_or("Version invalide.")?,
+        ),
+    };
+    fs::create_dir_all(root).map_err(|_| STORAGE)?;
+    let dest = dir_for(root, &rec.id)?;
+    // Only the writer owns the lease. Its private receiver and staging files
+    // are dropped before the lease, so a retry can start right after cancel.
+    let _lease = Lease::acquire(root, &rec.id)?;
+    if dest.try_exists().map_err(|_| STORAGE)? {
+        return Err("Une copie locale existe déjà.".into());
+    }
+    let temporary = root.join(format!("{}.part", Uuid::new_v4()));
+    fs::create_dir(&temporary).map_err(|_| STORAGE)?;
+    let stage = Staging(temporary);
+    let mut file = File::create_new(stage.0.join(TEMP)).map_err(|_| STORAGE)?;
+
+    // A stalled reader has no file handles. Its next send fails as soon as
+    // the network responds, even if a retry has reset the shared cancel flag.
+    let (tx, rx) = mpsc::sync_channel::<Packet>(2);
+    let (server, id) = (server.clone(), rec.id.clone());
+    thread::Builder::new()
+        .name("Téléchargement Plex".into())
+        .spawn(move || {
+            let result = source(&server, &id, version, &tx);
+            let _ = tx.send(result.map(|_| Event::Done));
+        })
+        .map_err(|_| "Impossible de démarrer le téléchargement.")?;
+    let mut total = 0;
+    let mut last = Instant::now();
+    loop {
+        check()?;
+        let event = match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(data) => data?,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err("Le téléchargement a été interrompu.".into());
+            }
+        };
+        match event {
+            Event::Size(n) => {
+                total = n;
+                progress(0, total);
+            }
+            Event::Bytes(bytes) => {
+                file.write_all(&bytes).map_err(|_| STORAGE)?;
+                rec.bytes += bytes.len() as u64;
+                if last.elapsed() >= Duration::from_millis(200) {
+                    progress(rec.bytes, total);
+                    last = Instant::now();
+                }
+            }
+            Event::Done => break,
+        }
+    }
+    if rec.bytes == 0 || (total != 0 && total != rec.bytes) {
+        return Err("Le fichier reçu est incomplet.".into());
+    }
+    file.sync_all().map_err(|_| STORAGE)?;
+    drop(file);
+    check()?;
+    fs::rename(stage.0.join(TEMP), stage.0.join(DATA)).map_err(|_| STORAGE)?;
+    rec.added = SystemTime::UNIX_EPOCH
+        .elapsed()
+        .map_err(|_| STORAGE)?
+        .as_millis() as u64;
+    rec.write(&stage.0)?;
+    check()?;
+    fs::rename(&stage.0, dest).map_err(|_| STORAGE)?;
+    progress(rec.bytes, rec.bytes);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use reqwest::blocking::Client;
+    use std::{
+        io::{BufRead, BufReader},
+        net::TcpListener,
+    };
+
+    const WAIT: Duration = Duration::from_secs(5);
+    static NETWORK_TEST: Mutex<()> = Mutex::new(());
+    struct Folder(PathBuf);
+    impl Folder {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!("luma-offline-test-{}", Uuid::new_v4()));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            // This private UUID directory contains only synthetic fixtures.
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    fn item() -> Value {
+        json!({"id":"42","kind":"episode","title":"À l’ouest","duration":12000,"season":1,"episode":3,"show":"La traversée",
+        "summary":"secret","file":"C:/private","token":"fictional","thumb":"/library/metadata/42/thumb"})
+    }
+    enum Resume {
+        Complete,
+        AfterCancel,
+    }
+
+    fn mock(
+        body: &'static [u8],
+        version: u8,
+        stall: Option<mpsc::Receiver<Resume>>,
+    ) -> (Server, thread::JoinHandle<()>) {
+        mock_for("42", body, version, stall)
+    }
+
+    fn mock_for(
+        id: &'static str,
+        body: &'static [u8],
+        version: u8,
+        stall: Option<mpsc::Receiver<Resume>>,
+    ) -> (Server, thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let server = Server::local(
+            &format!("http://{}", listener.local_addr().unwrap()),
+            "fictional",
+        );
+        let worker = thread::spawn(move || {
+            let metadata =
+                json!({"MediaContainer":{"Metadata":[{"type":"episode","ratingKey":id,"Media":[
+                {"Part":[{"key":"/library/parts/7/10/file.mp4"}]},
+                {"Part":[{"key":"/library/parts/8/10/file.mp4"}]}]}]}})
+                .to_string();
+            for index in 0..2 {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket.set_read_timeout(Some(WAIT)).unwrap();
+                let mut reader = BufReader::new(&socket);
+                let mut request = String::new();
+                while !request.ends_with("\r\n\r\n") {
+                    assert!(reader.read_line(&mut request).unwrap() > 0);
+                }
+                assert!(
+                    request
+                        .to_lowercase()
+                        .contains("x-plex-token: fictional\r\n")
+                );
+                if index == 0 {
+                    assert!(request.starts_with(&format!("GET /library/metadata/{id} HTTP/1.1")));
+                    write!(socket,"HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\nContent-Type: application/json\r\n\r\n{}",metadata.len(),metadata).unwrap();
+                } else {
+                    assert!(request.starts_with(&format!(
+                        "GET /library/parts/{}/10/file.mp4?download=1 HTTP/1.1",
+                        7 + version
+                    )));
+                    socket.write_all(body).unwrap();
+                    if let Some(rx) = &stall {
+                        if let Resume::Complete = rx.recv_timeout(WAIT).unwrap() {
+                            socket.write_all(b"last").unwrap();
+                            crate::stream::finish(&socket);
+                            return;
+                        }
+                        // A cancelled reader must disconnect even when these
+                        // last four bytes do not finish the advertised body.
+                        let _ = socket.write_all(b"late");
+                        match socket.read(&mut [0]) {
+                            Ok(0) => {}
+                            Err(e)
+                                if matches!(
+                                    e.kind(),
+                                    std::io::ErrorKind::ConnectionReset
+                                        | std::io::ErrorKind::ConnectionAborted
+                                ) => {}
+                            other => panic!("reader still connected: {other:?}"),
+                        }
+                        return;
+                    }
+                }
+                crate::stream::finish(&socket);
+            }
+        });
+        (server, worker)
+    }
+    fn save(dir: &Path, id: u64) {
+        let mut v = item();
+        v["id"] = Value::from(id.to_string());
+        let mut rec = Record::new(&v).unwrap();
+        rec.added = id;
+        rec.bytes = 6;
+        let sub = dir_for(dir, &rec.id).unwrap();
+        fs::create_dir(&sub).unwrap();
+        fs::write(sub.join(DATA), b"abcdef").unwrap();
+        rec.write(&sub).unwrap();
+    }
+    #[test]
+    fn page_keeps_completed_copies_until_the_new_download_is_published() {
+        let _lock = NETWORK_TEST.lock().unwrap();
+        let folder = Folder::new();
+        let root = &folder.0;
+        save(root, 81);
+        save(root, 82);
+        let previous = page(root, 0).unwrap();
+        assert_eq!(previous["total"], 2);
+
+        let (resume, wait) = mpsc::channel();
+        let (server, worker) = mock(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nabc",
+            0,
+            Some(wait),
+        );
+        let mut saw_partial = false;
+        download(
+            root,
+            &server,
+            &item(),
+            &AtomicBool::new(false),
+            |done, total| {
+                if done == 0 || done < total {
+                    assert_eq!(page(root, 0).unwrap(), previous);
+                    assert!(find(root, "42").is_err());
+                }
+                if done == 0 && total == 7 {
+                    // Cross the writer's 200 ms progress interval before it
+                    // handles the first bytes. The mock withholds the remainder.
+                    thread::sleep(Duration::from_millis(210));
+                } else if done > 0 && done < total && !saw_partial {
+                    assert!(done <= 3);
+                    saw_partial = true;
+                    resume.send(Resume::Complete).unwrap();
+                }
+            },
+        )
+        .unwrap();
+        worker.join().unwrap();
+        assert!(saw_partial);
+        let completed = page(root, 0).unwrap();
+        assert_eq!(completed["total"], 3);
+        let rows = completed["items"].as_array().unwrap();
+        assert_eq!(rows.len(), 3);
+        for (row, (id, bytes)) in rows.iter().zip([("42", 7), ("82", 6), ("81", 6)]) {
+            assert_eq!(row["id"], id);
+            assert_eq!(row["bytes"], bytes);
+        }
+    }
+
+    #[test]
+    fn download_one_selected_version_then_play_from_disk() {
+        let _lock = NETWORK_TEST.lock().unwrap();
+        let folder = Folder::new();
+        let root = &folder.0;
+        let (server,worker)=mock(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: 6\r\nConnection: close\r\n\r\nabcdef",1,None);
+        let mut v = item();
+        v["version"] = json!(1);
+        let mut progress = vec![];
+        download(root, &server, &v, &AtomicBool::new(false), |n, t| {
+            progress.push((n, t))
+        })
+        .unwrap();
+        worker.join().unwrap();
+        assert_eq!(progress.last(), Some(&(6, 6)));
+        assert!(progress.contains(&(0, 6)));
+        assert!(download(root, &server, &v, &AtomicBool::new(false), |_, _| {}).is_err());
+        let dir = dir_for(root, "42").unwrap();
+        let manifest = fs::read_to_string(dir.join(INDEX)).unwrap();
+        for secret in [
+            "secret",
+            "private",
+            "fictional",
+            "/library/",
+            "token",
+            "http://",
+        ] {
+            assert!(!manifest.contains(secret));
+        }
+        assert_eq!(page(root, 0).unwrap()["items"][0]["title"], "À l’ouest");
+        assert_eq!(find(root, "42").unwrap()["bytes"], 6);
+        set_offset(root, "42", 6700).unwrap();
+        assert_eq!(find(root, "42").unwrap()["offset"], 6700);
+        set_offset(root, "42", 12000).unwrap();
+        assert_eq!(find(root, "42").unwrap()["offset"], 0);
+
+        // The fake Plex server is already gone.
+        let local = LocalStream::open(root, "42").unwrap();
+        let client = Client::builder().no_proxy().timeout(WAIT).build().unwrap();
+        assert!(local.url().starts_with("http://127.0.0.1:"));
+        assert!(!local.url().contains("fictional"));
+        let head = client.head(local.url()).send().unwrap();
+        assert_eq!(head.status(), 200);
+        assert_eq!(head.headers()["content-length"], "6");
+        assert!(head.bytes().unwrap().is_empty());
+        assert_eq!(
+            client.get(local.url()).send().unwrap().text().unwrap(),
+            "abcdef"
+        );
+        for (range, content, answer) in [
+            ("bytes=2-4", "bytes 2-4/6", "cde"),
+            ("bytes=-2", "bytes 4-5/6", "ef"),
+            ("bytes=1-", "bytes 1-5/6", "bcdef"),
+        ] {
+            let response = client
+                .get(local.url())
+                .header("Range", range)
+                .send()
+                .unwrap();
+            assert_eq!(response.status(), 206);
+            assert_eq!(response.headers()["content-range"], content);
+            assert_eq!(response.text().unwrap(), answer);
+        }
+        let unsatisfied = client
+            .get(local.url())
+            .header("Range", "bytes=6-")
+            .send()
+            .unwrap();
+        assert_eq!(unsatisfied.status(), 416);
+        assert_eq!(unsatisfied.headers()["content-range"], "bytes */6");
+        assert_eq!(
+            client
+                .get(format!("{}/outside", local.url()))
+                .send()
+                .unwrap()
+                .status(),
+            404
+        );
+        assert_eq!(
+            client
+                .get(local.url())
+                .header("host", "example.com")
+                .send()
+                .unwrap()
+                .status(),
+            400
+        );
+        assert_eq!(client.post(local.url()).send().unwrap().status(), 405);
+        #[cfg(windows)]
+        assert!(remove(root, "42").is_err());
+        drop(local);
+        remove(root, "42").unwrap();
+        assert_eq!(page(root, 0).unwrap()["total"], 0);
+        assert!(fs::read_dir(root).unwrap().next().is_none());
+    }
+    #[test]
+    fn no_partial_publish_or_permission_fallback() {
+        let _lock = NETWORK_TEST.lock().unwrap();
+        let folder = Folder::new();
+        let root = &folder.0;
+        let mut denied = Server::local("http://127.0.0.1:1", "fictional");
+        denied.restrict_downloads(false);
+        let cancel = AtomicBool::new(false);
+        assert_eq!(
+            download(root, &denied, &item(), &cancel, |_, _| {}).unwrap_err(),
+            DENIED
+        );
+        for body in [
+            &b"HTTP/1.1 403 Forbidden\r\nContent-Length: 6\r\nConnection: close\r\n\r\nsecret"[..],
+            b"HTTP/1.1 206 Partial Content\r\nContent-Length: 6\r\nConnection: close\r\n\r\nabcdef",
+            b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nshort",
+            b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\nContent-Type: text/html\r\n\r\nsecret",
+        ]{
+            let (server,worker)=mock(body,0,None);
+            let fail=download(root,&server,&item(),&cancel,|_,_|{}).unwrap_err();
+            assert!(!fail.contains("secret"));
+            worker.join().unwrap();
+            assert!(fs::read_dir(root).unwrap().next().is_none());
+        }
+    }
+    #[test]
+    fn parallel_episodes_reject_duplicates_and_cancel_independently() {
+        let _lock = NETWORK_TEST.lock().unwrap();
+        let folder = Folder::new();
+        let root = &folder.0;
+        let other_profile = Folder::new();
+        let first = item();
+        let mut next = item();
+        next["id"] = json!("43");
+        next["episode"] = json!(4);
+        let (wake, wait) = mpsc::channel();
+        let (resume, paused) = mpsc::channel();
+        let (first_server, first_worker) = mock(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 9000000\r\nConnection: close\r\n\r\nabc",
+            0,
+            Some(wait),
+        );
+        let (next_server, next_worker) = mock_for(
+            "43",
+            b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nxyz",
+            0,
+            Some(paused),
+        );
+        let cancel = AtomicBool::new(false);
+        let keep = AtomicBool::new(false);
+        let (started, ready) = mpsc::channel();
+        let run = |server: &Server, episode: &Value, flag: &AtomicBool| {
+            download(root, server, episode, flag, |done, total| {
+                if done == 0 && total > 0 {
+                    started.send(total).unwrap();
+                }
+            })
+        };
+        thread::scope(|scope| {
+            let a = scope.spawn(|| run(&first_server, &first, &cancel));
+            let b = scope.spawn(|| run(&next_server, &next, &keep));
+            // Both bodies are in flight before either server can finish.
+            let mut sizes = [
+                ready.recv_timeout(WAIT).unwrap(),
+                ready.recv_timeout(WAIT).unwrap(),
+            ];
+            sizes.sort_unstable();
+            assert_eq!(sizes, [7, 9000000]);
+            assert!(completed_ids(root).unwrap().is_empty());
+            assert!(Lease::acquire(&other_profile.0, "42").is_ok());
+            let offline = Server::local("http://127.0.0.1:1", "fictional");
+            let duplicate =
+                |episode: &Value| download(root, &offline, episode, &keep, |_, _| {}).unwrap_err();
+            assert_eq!(duplicate(&first), BUSY);
+            assert_eq!(duplicate(&next), BUSY);
+            cancel.store(true, Ordering::Release);
+            assert_eq!(a.join().unwrap().unwrap_err(), CANCELLED);
+            assert!(Lease::acquire(root, "42").is_ok());
+            assert_eq!(duplicate(&next), BUSY);
+            resume.send(Resume::Complete).unwrap();
+            b.join().unwrap().unwrap();
+        });
+        wake.send(Resume::AfterCancel).unwrap();
+        first_worker.join().unwrap();
+        next_worker.join().unwrap();
+        assert_eq!(
+            completed_ids(root).unwrap(),
+            HashSet::from(["43".to_owned()])
+        );
+        assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+        let (rec, dir) = stored(root, "43").unwrap();
+        assert_eq!(rec.episode, Some(4));
+        assert_eq!(fs::read(dir.join(DATA)).unwrap(), b"xyzlast");
+    }
+
+    #[test]
+    fn cancellation_allows_immediate_retry_while_server_is_silent() {
+        let _lock = NETWORK_TEST.lock().unwrap();
+        let folder = Folder::new();
+        let root = &folder.0;
+        let (wake, wait) = mpsc::channel();
+        let (server, worker) = mock(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 9000000\r\nConnection: close\r\n\r\nabc",
+            0,
+            Some(wait),
+        );
+        let cancel = AtomicBool::new(false);
+        let result = download(root, &server, &item(), &cancel, |_, total| {
+            if total > 0 {
+                assert_eq!(
+                    download(root, &server, &item(), &cancel, |_, _| {}).unwrap_err(),
+                    BUSY
+                );
+                assert_eq!(page(root, 0).unwrap()["total"], 0);
+                cancel.store(true, Ordering::Release);
+            }
+        });
+        assert_eq!(result.unwrap_err(), CANCELLED);
+        assert!(fs::read_dir(root).unwrap().next().is_none());
+        assert!(Lease::acquire(root, "42").is_ok());
+        cancel.store(false, Ordering::Release);
+        let (retry, second) = mock(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nnew",
+            0,
+            None,
+        );
+        download(root, &retry, &item(), &cancel, |_, _| {}).unwrap();
+        second.join().unwrap();
+        wake.send(Resume::AfterCancel).unwrap();
+        worker.join().unwrap();
+        let (_, dir) = stored(root, "42").unwrap();
+        assert_eq!(fs::read(dir.join(DATA)).unwrap(), b"new");
+        assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+    }
+    #[test]
+    fn fixed_names_and_manifest_protect_unrelated_files() {
+        let folder = Folder::new();
+        let root = &folder.0;
+        save(root, 42);
+        for invalid in [
+            "",
+            "../42",
+            "42/..",
+            "42\\..",
+            "42:stream",
+            "./42",
+            "042",
+            "+42",
+            "0",
+            "2.1",
+            "٤٢",
+            "18446744073709551616",
+        ] {
+            assert!(remove(root, invalid).is_err());
+            assert!(find(root, invalid).is_err());
+            assert!(LocalStream::open(root, invalid).is_err());
+        }
+        let dir = dir_for(root, "42").unwrap();
+        fs::write(dir.join("notes.txt"), "keep").unwrap();
+        assert!(remove(root, "42").is_err());
+        assert_eq!(fs::read_to_string(dir.join("notes.txt")).unwrap(), "keep");
+        fs::write(dir.join(DATA), b"abc").unwrap();
+        assert!(find(root, "42").is_err());
+        assert!(remove(root, "42").is_err());
+        assert_eq!(page(root, 0).unwrap()["total"], 0);
+        assert!(completed_ids(root).unwrap().is_empty());
+        assert_eq!(fs::read(dir.join(DATA)).unwrap(), b"abc");
+    }
+    #[test]
+    fn downloaded_episodes_must_be_contiguous_and_unambiguous() {
+        use crate::{app::Source, queue::Queue};
+        let folder = Folder::new();
+        let root = &folder.0;
+        let add = |id, season, episode, show: &str| {
+            save(root, id);
+            let (mut rec, dir) = stored(root, &id.to_string()).unwrap();
+            rec.season = Some(season);
+            rec.episode = Some(episode);
+            rec.show = show.into();
+            rec.write(&dir).unwrap();
+        };
+        add(1, 1, 3, "Rivages");
+        add(2, 1, 4, "Rivages");
+        add(3, 1, 6, "Rivages");
+        add(4, 2, 5, "Rivages");
+        add(5, 1, 5, "Autre série");
+        let (before, items) = neighbors(root, "1", 10).unwrap();
+        assert!(before.is_empty());
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["id"], "2");
+        add(6, 1, 5, "Rivages");
+        assert_eq!(neighbors(root, "1", 10).unwrap().1.len(), 3);
+        set_offset(root, "1", 5000).unwrap();
+        set_offset(root, "2", 9000).unwrap();
+        let files = Source::Files(root.clone());
+        let mut queue = Queue::single(&find(root, "1").unwrap(), false);
+        for id in ["1", "2", "6", "3"] {
+            let entry = queue.next(&files).unwrap().unwrap();
+            assert_eq!(entry.id, id);
+            assert_eq!(entry.offset, if id == "1" { 5000 } else { 0 });
+            assert_eq!(queue.has_more(), id != "3");
+        }
+        let mut from_middle = Queue::single(&find(root, "6").unwrap(), false);
+        assert_eq!(from_middle.next(&files).unwrap().unwrap().id, "6");
+        for id in ["2", "1"] {
+            assert!(from_middle.previous());
+            let entry = from_middle.next(&files).unwrap().unwrap();
+            assert_eq!(entry.id, id);
+            assert_eq!(entry.offset, 0);
+        }
+        assert!(!from_middle.previous());
+        for id in ["2", "6", "3"] {
+            assert_eq!(from_middle.next(&files).unwrap().unwrap().id, id);
+        }
+        assert_eq!(neighbors(root, "3", 1).unwrap().0.len(), 1);
+        add(7, 1, 4, "Rivages");
+        assert!(neighbors(root, "1", 10).unwrap().1.is_empty());
+        assert!(neighbors(root, "6", 10).unwrap().0.is_empty());
+        assert_eq!(neighbors(root, "2", 10).unwrap(), Default::default());
+    }
+
+    #[test]
+    fn page_boundary_uses_newest_first_and_no_duplicates() {
+        let folder = Folder::new();
+        let root = &folder.0;
+        assert!(completed_ids(&root.join("missing")).unwrap().is_empty());
+        for id in 1..=49 {
+            save(root, id);
+        }
+        assert_eq!(
+            completed_ids(root).unwrap(),
+            (1..=49).map(|id| id.to_string()).collect()
+        );
+        let a = page(root, 0).unwrap();
+        assert_eq!(a["items"].as_array().unwrap().len(), 48);
+        assert_eq!(a["total"], 49);
+        assert_eq!(a["items"][0]["id"], "49");
+        assert_eq!(a["items"][47]["id"], "2");
+        assert_eq!(a["next"], 48);
+        let b = page(root, 48).unwrap();
+        assert!(b["next"].is_null());
+        assert_eq!(b["items"][0]["id"], "1");
+    }
+}

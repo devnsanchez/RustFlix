@@ -1,0 +1,226 @@
+<img src="assets/rustflix.png" width="72" alt="Logo RustFlix">
+
+# RustFlix 0.5.3 pour Plex
+
+RustFlix est un client indépendant pour Windows x64. Il permet de rechercher des films et des séries dans Plex Discover, de les ajouter à la Watchlist du profil connecté et de lire les médias du serveur Plex. Un titre peut rejoindre la Watchlist même si le serveur ne le possède pas.
+
+L’application utilise Rust, egui, OpenGL et libmpv. Elle communique directement avec Plex et le serveur, sans navigateur intégré. Le serveur peut être distant et le moteur de lecture est inclus.
+
+## Démarrer
+
+Une seconde ouverture réutilise le lecteur de votre session Windows, y compris depuis la zone de notification. La lecture et les transferts continuent. Le mode de mesure isolé reste indépendant.
+
+Sur la [page de téléchargement](https://github.com/devnsanchez/luma-plex/releases/latest), vérifier la version proposée. Ce guide décrit RustFlix 0.5.3. Installer le MSI Windows x64, puis ouvrir **RustFlix** depuis le menu Démarrer.
+
+RustFlix succède à Luma Plex. Depuis la version 0.5.1, le MSI installe `%LOCALAPPDATA%\Programs\RustFlix\RustFlix.exe` et recrée le raccourci du menu Démarrer. Lors de la mise à niveau, il reprend le démarrage Windows si la commande enregistrée correspond exactement à l’ancienne installation de `Luma Plex\Luma.exe`. Une commande personnalisée reste intacte. Pensez à repointer vos raccourcis personnels vers le nouveau fichier.
+
+Les profils, réglages et téléchargements conservent leurs emplacements. L’identifiant RustPilot reste `luma`. Le MSI conserve le nom `RustPilot-luma-0.5.3-windows-x64.msi` pour la détection des mises à jour.
+
+1. Si nécessaire, cliquer sur **Associer mon compte** puis scanner le QR code ou saisir le code sur [plex.tv/link](https://plex.tv/link) depuis un téléphone. La page d’autorisation de Plex est la seule étape qui requiert un navigateur sur l’un des appareils.
+2. Choisir le profil Plex Home. Pour ouvrir directement un profil protégé aux prochains démarrages, saisir son PIN, cocher **Mémoriser mon choix** et valider. Toute personne utilisant cette session Windows pourra alors ouvrir ce profil sans PIN.
+3. Dans **Mes serveurs**, cocher **Mémoriser mon choix** avant de sélectionner un serveur accessible en HTTPS. Une fois la connexion réussie, RustFlix mémorise uniquement l’identifiant Plex de ce serveur pour le profil actif.
+
+### Naviguer dans la barre du haut
+
+- **Accueil** regroupe les reprises et les ajouts récents. L’icône **Mode grille** à droite permet d’organiser les rangées.
+- **Films** et **Séries** apparaissent si la fenêtre est assez large et si le serveur propose une seule bibliothèque du type concerné.
+- **Watchlist** ouvre les films et séries enregistrés sur le profil Plex actif.
+- **Parcourir** donne accès à toutes les bibliothèques, à **Historique**, aux **Listes de lecture** et à la **TV en direct**. Choisir le nom du serveur en haut du menu pour en changer.
+- À droite, les icônes donnent accès aux téléchargements, au changement de profil et aux réglages.
+
+### Ouvrir directement l’accueil
+
+RustFlix ouvre l’accueil au lancement si le profil est mémorisé ou automatique et si le serveur est mémorisé ou unique. Dans **Réglages → Compte et serveur**, cocher ou décocher **Ouvrir ce serveur au démarrage** permet de modifier ce choix sans quitter le serveur actuel.
+
+**Changer de serveur** ouvre toujours la liste. **Changer de profil** désactive la connexion automatique au profil et conserve le serveur choisi pour chaque profil.
+
+En cas d’erreur réseau, RustFlix actualise les adresses auprès de Plex et réessaie une fois sur le même serveur. Un refus d’accès ou une identité différente interrompt la tentative. Si le serveur mémorisé reste inaccessible, RustFlix affiche la liste et conserve le choix sans ouvrir un autre serveur.
+
+### Démarrage et fermeture sous Windows
+
+Ouvrir **Réglages → Windows** dans la bibliothèque ou **Réglages Windows** avant la connexion à Plex. Les deux options sont indépendantes et désactivées par défaut.
+
+- **Fermer dans la zone de notification** masque RustFlix avec la croix et laisse la lecture et les téléchargements en cours. Cliquer sur l’icône pour retrouver la fenêtre. Un clic droit propose **Ouvrir RustFlix** et **Quitter RustFlix**. Pour terminer une mise à jour, choisir **Quitter RustFlix** une fois les transferts et la lecture terminés.
+- **Démarrer avec Windows** ouvre RustFlix à l’ouverture de la session Windows du compte courant. Les choix de profil et de serveur restent inchangés.
+
+## Mettre à jour RustFlix
+
+Au démarrage normal, RustFlix demande à RustPilot de vérifier les mises à jour Windows sur GitHub en arrière-plan. Si une version est disponible, un clic lance le téléchargement et la vérification du paquet. Une fois la mise à jour acceptée, RustPilot demande une fermeture normale et relance RustFlix après vérification de l’installation. Une lecture ou un transfert en cours peut différer cette opération. Le moteur et les téléchargements restent en place. Le mode hors ligne ne lance pas cette vérification.
+
+Pour lancer la vérification manuellement, choisir **Réglages → Mettre à jour** ou passer par RustApps. RustFlix utilise en priorité l’assistant livré avec RustApps, puis la CLI RustPilot du compte. Sans assistant, un lien ouvre la dernière version publique.
+
+## Rechercher un film et l’ajouter à la Watchlist Plex
+
+1. Appuyer sur **Ctrl + K** pour placer le curseur dans la recherche en haut de la fenêtre. Le menu **Tout Plex**, sélectionné par défaut, interroge Plex Discover. Choisir **Mon serveur** pour limiter la recherche aux bibliothèques du serveur actif.
+2. Saisir un titre et appuyer sur **Entrée** ou cliquer sur la loupe **Rechercher**.
+3. Dans les résultats de **Tout Plex**, utiliser le bouton **+** sous l’affiche pour ajouter le titre directement à la Watchlist. Cliquer sur l’affiche ouvre une fiche avec le synopsis, l’année et les genres lorsque Plex les fournit. La fiche propose aussi **Ajouter à la Watchlist** ou **Retirer de la Watchlist**.
+4. Choisir **Voir sur mon serveur** pour chercher une copie accessible sur le serveur actif. **Résultats** ramène à la recherche.
+
+**Tout Plex** se limite aux films et séries que Plex Discover renvoie pour le profil connecté. La recherche et la Watchlist nécessitent une connexion à Plex. L’ajout d’un titre ne le télécharge pas et ne donne aucun droit de lecture.
+
+### Retrouver ou retirer un titre
+
+Ouvrir **Watchlist** dans la barre du haut pour retrouver les ajouts les plus récents en premier. La liste se recharge à chaque ouverture et avec **Actualiser**.
+
+- Depuis la fiche d’un film ou la page des saisons, choisir **Ajouter à la Watchlist** ou **Retirer de la Watchlist**. Depuis un épisode, cette action concerne toute la série. Elle modifie directement la Watchlist du profil, indépendamment des listes de lecture du serveur.
+- Dans **Watchlist**, sélectionner une affiche pour retrouver le titre sur le serveur actif. RustFlix vérifie son identifiant Plex avant d’ouvrir le film ou les saisons. Si le titre est absent, il reste dans la Watchlist. **Retirer** sous une affiche le retire du profil sans toucher aux fichiers.
+- Les médias sans identifiant Plex Movie ou Plex TV Series compatible ne peuvent pas être ajoutés. Les affiches publiques de Plex et de TMDB sont chargées sans identifiant de session.
+
+## Organiser l’accueil
+
+Par défaut, **Reprendre la lecture** et **Continuer à regarder** apparaissent en haut, avant les films et séries ajoutés récemment. Si Plex ne propose aucune reprise, l’accueil commence par les nouveautés disponibles.
+
+1. Dans **Accueil**, choisir l’icône **Mode grille** à droite de la recherche. Faire glisser un bloc ou cliquer sur un bloc puis sur sa destination. Sur une case occupée, les deux blocs échangent leurs places.
+2. Pour mettre les films et les séries côte à côte, choisir **Réduire** sur les films et déplacer les séries dans la case libre. **Élargir** rend toute la ligne à un bloc seul.
+3. Choisir **Enregistrer** pour appliquer la grille, ou **Annuler** pour conserver la disposition précédente. **Réinitialiser** puis **Enregistrer** rétablit l’ordre par défaut.
+
+Les quatre blocs restent disponibles dans l’éditeur. L’accueil masque les lignes vides et empile les colonnes de gauche à droite quand la fenêtre est étroite. La disposition est commune aux profils de la session Windows. Le fichier `%LOCALAPPDATA%\Luma-Plex\accueil.json` ne contient que les positions des blocs.
+
+## Ajouts récents
+
+**Films ajoutés récemment** et **Séries ajoutées récemment** ont chacun leur ligne et leur bouton **Tout voir**. Chaque série possède une seule carte, classée selon la date d’ajout de son dernier épisode. La carte ouvre ses saisons. L’identifiant Plex de la série permet de distinguer les séries homonymes. La reprise reste associée à un épisode précis.
+
+L’aperçu conserve jusqu’à huit séries. Il examine au maximum deux lots de 256 épisodes avec des métadonnées allégées. **Tout voir** poursuit la recherche par pages de 48 séries, jusqu’à 128 lots pour limiter les requêtes. Les très grosses importations peuvent donc réduire le nombre de séries visibles.
+
+## Regarder une série
+
+Depuis l’accueil ou la fiche d’un épisode, **Voir la saison** ouvre tous les épisodes disponibles sur Plex dans une liste déroulante. Les vignettes indiquent les épisodes déjà vus et les lectures en cours. **Autres saisons** revient à la série.
+
+- **Lire** ou **Reprendre** lance l’épisode choisi puis les suivants dans la même fenêtre. Le plein écran et le volume sont conservés. Les épisodes suivants démarrent au début. Après le dernier, RustFlix continue avec les saisons numérotées disponibles, en laissant les épisodes spéciaux à part.
+- **Tout lire** et **Lecture aléatoire** restent dans la saison affichée. **Suivant** permet d’avancer manuellement. **Q** arrête la file.
+- Hors ligne, seuls les épisodes téléchargés consécutifs de la même saison s’enchaînent. La lecture s’arrête si le numéro suivant manque ou apparaît en double.
+
+## Captures des versions précédentes
+
+Les captures ci-dessous montrent l’ancienne interface de Luma avec des profils et des titres fictifs. Depuis RustFlix 0.5.0, la navigation se trouve en haut de la fenêtre.
+
+| Fiche d’un épisode | Saison complète |
+|:---:|:---:|
+| [![Fiche d’un épisode avec le bouton Voir la saison](docs/captures/episode.png)](docs/captures/episode.png) | [![Saison complète avec progression et lecture par épisode](docs/captures/saison.png)](docs/captures/saison.png) |
+
+[![Fiche de La dernière séance avec reprise de la lecture, choix de la version et téléchargement](docs/captures/fiche.png)](docs/captures/fiche.png)
+
+| Choix du profil | Accueil et reprise de lecture |
+|:---:|:---:|
+| [![Profils Salon et Famille, dont un protégé par code PIN](docs/captures/profils.png)](docs/captures/profils.png) | [![Accueil de Luma avec les bibliothèques et les films en cours](docs/captures/accueil.png)](docs/captures/accueil.png) |
+
+| Commandes du lecteur | Réglage des sous-titres |
+|:---:|:---:|
+| [![Lecteur vidéo avec la barre de progression, les chapitres et le bouton Suivant](docs/captures/lecteur.png)](docs/captures/lecteur.png) | [![Sous-titres français avec réglage de la taille et du décalage](docs/captures/sous-titres.png)](docs/captures/sous-titres.png) |
+
+## Bibliothèques et lecture
+
+- Parcourir les films, séries, saisons, épisodes, artistes, albums, morceaux, photos, collections et listes. Les fiches permettent de noter les titres, de les marquer vus ou non vus et de les ajouter à des listes. Les commandes de création, de renommage, de suppression et de retrait d’un titre agissent sur Plex. Les listes intelligentes ne sont pas modifiables titre par titre.
+- **Tout lire** enchaîne les titres lisibles d’une saison, d’un album, d’une collection ou d’une liste. Les pages suivantes se chargent à la demande. **Lecture aléatoire** mélange les titres en mémoire. Sur une liste paginée, **Mélanger la page** se limite à la page affichée. L’ordre enregistré reste inchangé.
+- En **Qualité d’origine**, choisir la version sur la fiche. Les parties d’un même titre sont lues à la suite et les temps de reprise sont cumulés. La progression en ligne est envoyée au serveur pendant la lecture et à l’arrêt. Les pistes audio et les sous-titres intégrés passent par libmpv. Les sous-titres texte externes SRT, WebVTT, ASS et SSA fournis par le serveur sont chargés à la demande, dans la limite de 4 Mio par fichier. **J** et **Maj + J** changent la sélection. Les menus du lecteur proposent les pistes, chapitres et vitesses de lecture.
+- Dans **Réglages**, activer le saut des introductions pour les épisodes lus en qualité d’origine. L’option est désactivée par défaut. Elle exige un marqueur Plex valide compris dans une partie de durée connue. Un retour arrière manuel permet de revoir l’introduction.
+- Pour réduire le débit, choisir sur la fiche **720p à 2 Mbit/s**, **1080p à 4 Mbit/s** ou **1080p à 8 Mbit/s**. Ces modes demandent une conversion MKV progressive au serveur. Sa configuration et sa capacité de calcul déterminent si la lecture aboutit. Les déplacements hors du tampon sont limités.
+- **Historique** affiche les lectures visibles pour le profil. **Activité** et la demande d’analyse manuelle d’une bibliothèque sont réservées au propriétaire. **TV en direct** propose les chaînes et le guide du jour pour les tuners DVR compatibles. Cette intégration reste expérimentale et n’a pas été vérifiée sur un tuner physique.
+
+## Commandes du lecteur
+
+RustFlix affiche la lecture dans la fenêtre du catalogue au moyen de libmpv. Le bouton **Arrêter** revient à la page précédente. **Précédent** et **Suivant** changent d’épisode ou de titre dans la même file. L’historique de file conserve au maximum 128 titres en mémoire.
+
+**Réglages → Son → Stéréo avec dialogues renforcés** est activé par défaut pour les casques et les enceintes stéréo. RustFlix répartit le canal central des pistes 5.1 ou 7.1 entre les deux côtés, le renforce d’environ 6 dB par rapport au mixage stéréo standard et limite les pics. Les pistes déjà stéréo gardent leur équilibre gauche/droite. Pour utiliser des enceintes multicanales, décocher cette option avant de lancer le film. La fiche du film indique le nombre de canaux annoncé par Plex quand il est disponible. Le menu audio du lecteur affiche la piste source choisie.
+
+Déplacer la souris pour afficher les commandes. Un clic sur l’image met en pause ou reprend la lecture et un double-clic bascule le plein écran. Survoler la barre pour voir l’heure du passage et son chapitre, puis cliquer ou faire glisser le curseur. Cliquer sur la durée affiche le temps restant. L’heure de fin tient compte de la vitesse choisie. Pour les médias en plusieurs parties, ces repères concernent la partie en cours.
+
+Les menus en bas à droite dépendent des pistes et des chapitres du fichier. Les réglages de taille du texte, de synchronisation et de vitesse s’appliquent à la lecture en cours. Cliquer sur une valeur entre **−** et **+** rétablit sa valeur par défaut. Les sous-titres enregistrés comme images peuvent conserver leur taille d’origine. La TV en direct ne propose ni déplacement dans la vidéo ni vitesse variable.
+
+| Action | Raccourci |
+|---|---|
+| Lecture ou pause | Espace |
+| Reculer de 10 secondes ou avancer de 30 secondes | ← ou → |
+| Volume, son coupé | Molette ou ↑ et ↓, M |
+| Plein écran | F ou F11 |
+| Parcourir les sous-titres | J ou Maj + J |
+| Choisir dans un menu ouvert | ↑ et ↓ puis Entrée |
+| Fermer le menu, sortir du plein écran ou quitter le lecteur | Échap |
+| Titre précédent ou suivant | Ctrl + ← ou Ctrl + → |
+| Arrêter la lecture et la file | Q |
+
+Le bouton **Suivant** apparaît si la file continue. Le survol indique le titre suivant quand la page est déjà chargée.
+
+## Hors ligne et compte
+
+Utiliser **Télécharger** sur la fiche, la flèche à côté de **Lire** dans la saison ou le bouton du lecteur. RustFlix copie la version originale sélectionnée, même si le débit de lecture est limité. Seules les versions composées d’un fichier sont prises en charge.
+
+Sur une saison, choisir **Télécharger la saison** pour ajouter tous ses épisodes, y compris ceux hors écran. Les copies terminées et les titres déjà dans la file sont ignorés. RustFlix télécharge jusqu’à **trois titres en parallèle**. Les suivants démarrent dans l’ordre dès qu’une place se libère. Garder RustFlix ouvert pour terminer la file.
+
+La flèche de la barre du haut ouvre **Téléchargements**. La file affiche la progression de chaque copie et les épisodes en attente. **Annuler** interrompt un transfert, **Retirer** enlève un titre en attente et **Tout annuler** vide la file en conservant les copies terminées.
+
+Une fois le fichier complet, il apparaît automatiquement en tête de **Terminés**. Sélectionner une ligne pour lire, reprendre ou supprimer la copie locale. Dans RustPilot, `downloads.season id=…` ajoute la saison ouverte et `downloads.list` affiche les transferts et la file. Utiliser `downloads.cancel id=…` ou `downloads.cancel all=true`. Sur la page `offline`, `catalog.page` renvoie les transferts dans `transfers`, le nombre de titres en attente dans `queued` et les copies terminées dans `items`.
+
+Le [propriétaire du serveur](https://support.plex.tv/articles/201018507-download-media/) peut enregistrer ses originaux. Sur une bibliothèque partagée, RustFlix vérifie le droit du profil auprès de Plex, y compris dans les [fonctionnalités de la bibliothèque](https://developer.plex.tv/pms/). En cas de refus, le propriétaire peut vérifier **Autoriser les téléchargements** dans les [restrictions du partage](https://support.plex.tv/articles/204232573-restricting-the-shares/). Après une modification, reconnecter le serveur depuis les réglages. RustPilot expose le résultat dans `state` avec `server.downloadAccess` et, en cas de problème, `server.downloadError`.
+
+Les profils avec PIN doivent s’authentifier pour retrouver leurs copies dans RustFlix et ne sont pas ouverts au démarrage hors connexion. Le bouton **Supprimer la copie locale** ne touche pas à la bibliothèque du serveur. RustFlix ne synchronise pas les positions hors ligne avec le serveur.
+
+Pour démarrer sans contacter Plex, utiliser `RustFlix.exe --hors-ligne`. RustFlix vérifie la présence d’une association locale et ouvre le dernier couple profil et serveur autorisé. En cas d’échec de connexion, **Mes téléchargements** permet également d’y accéder. Un changement de profil ou une déconnexion retire l’accès précédent depuis l’interface. Les fichiers restent **non chiffrés** dans `%LOCALAPPDATA%\Luma-Plex\Downloads`. Sur un PC partagé, les supprimer avant déconnexion ou utiliser des sessions Windows distinctes.
+
+Le Gestionnaire d’identification Windows conserve l’autorisation du compte et, sur demande, celle du profil. RustFlix ne conserve jamais le PIN. Au démarrage, RustFlix vérifie le compte, le profil et son autorisation auprès de Plex. Si Plex refuse cette autorisation, il faut sélectionner à nouveau le profil et saisir son PIN. **Réglages → Déconnexion** supprime les deux autorisations du PC et les choix de serveur de tous les profils.
+
+Les préférences et l’identifiant du PC sont dans `%LOCALAPPDATA%\Luma-Plex`. Les jetons serveur ne sont pas enregistrés dans les préférences. RustFlix vérifie l’identité du serveur annoncé par Plex et privilégie un trajet HTTPS local, distant ou via relais. Un relais temporaire sur 127.0.0.1 fournit au lecteur une URL aléatoire sans jeton Plex.
+
+Lors de la seconde tentative, RustFlix peut utiliser une IPv4 fournie par Plex si elle correspond au nom HTTPS `plex.direct` du serveur. Le nom, le port et la validation du certificat sont conservés. Les relais utilisent la résolution habituelle. Dans RustPilot, les champs `presence` et `https` de chaque choix de serveur décrivent les informations annoncées par Plex. Seule une connexion réussie confirme que le serveur répond.
+
+## Ressources et limites
+
+L’interface réagit aux événements. Le moteur se charge à la première lecture. La navigation conserve une seule page en attente, en plus de celle en cours. Deux tâches récupèrent les illustrations visibles. Les pages et les files ordinaires chargent 48 éléments à la fois. Pour une saison, RustFlix rassemble les pages d’épisodes et dessine uniquement les lignes visibles. Les détails des versions et des sous-titres sont traités à l’ouverture de la fiche ou du média. Le guide TV et l’activité sont récupérés à la demande.
+
+**Réglages → Mémoire → Réduire les mémoires tampons** abaisse le cache des affiches de 32 à 16 Mio et la lecture anticipée de 64 à 24 Mio. Ces budgets couvrent les images du catalogue et les paquets compressés du lecteur. La mémoire totale comprend également le rendu, les pilotes, le réseau et les images vidéo. Voir les [mesures Windows](qa/MESURES.md).
+
+La recherche **Tout Plex** et la Watchlist utilisent Plex Discover. Pour lire un film ou une série, il faut une copie accessible sur le serveur ou un téléchargement local autorisé. RustFlix ne propose pas la lecture en streaming du catalogue Discover, la programmation d’enregistrements DVR, la gestion complète du serveur ni la synchronisation différée des copies locales.
+
+## Construire et vérifier
+
+Utiliser Rust stable MSVC, les Visual Studio C++ Build Tools, le SDK Windows et PowerShell 7. Le script réutilise la DLL locale si son empreinte est conforme. Au besoin il télécharge [libmpv 0.42.0 LGPL](https://github.com/mpv-player/mpv/releases/tag/v0.42.0) et contrôle l’archive et la DLL avant l’empaquetage. Voir la [provenance du moteur](packaging/ORIGINE.txt) et la [documentation de l’API du serveur Plex](https://developer.plex.tv/pms/).
+
+```powershell
+cargo fmt -- --check
+cargo clippy --release --locked --all-targets -- -D warnings
+cargo test --release --locked -- --skip window::screens:: --skip player::controls::tests:: --skip playback::
+.\qa\PublicExe.ps1
+.\Construire.ps1 -Versionnee
+```
+
+L’option `-Versionnee` crée le sous-dossier de version dans `dist`. Sans cette option, le script cible directement `dist`. Fermer seulement l’exécutable à remplacer avant de reconstruire.
+
+Après création du MSI, [le contrôle du paquet](qa/WindowsPackage.ps1) compare la version, les dix tailles d’icône et le nom de l’exécutable. Il vérifie en lecture seule le dossier cible, le raccourci, les entrées de démarrage et le code de mise à niveau. Ce contrôle ne lance ni le programme ni l’installation.
+
+Pour distribuer RustFlix, utiliser le script ci-dessus ou la chaîne GitHub Actions. Les deux passent par `tools/Build-Public.ps1`, qui remplace les [chemins de compilation Rust](https://doc.rust-lang.org/rustc/remap-source-paths.html) du profil, du projet et des dépendances. Avant de créer le MSI, `tools/Assert-PublicExe.ps1` vérifie le format Windows x64 et recherche les chemins absolus dans les chaînes UTF-8 et UTF-16. Si le contrôle échoue, corriger la compilation avant de diffuser le fichier. Les dossiers de compilation et les symboles de débogage restent locaux.
+
+## RustPilot
+
+Pour piloter RustFlix sur ce PC, utiliser exclusivement la CLI ou le MCP RustPilot, en préservant la session ouverte. Commencer par vérifier son état, puis les actions disponibles.
+
+```powershell
+rustpilot status luma
+rustpilot list luma
+rustpilot luma state
+```
+
+### Recherche et Watchlist
+
+Dans RustPilot, `catalog.search` conserve le serveur actif comme cible par défaut. L’interface de RustFlix commence sur **Tout Plex**.
+
+| Recherche | Exemple de commande |
+|---|---|
+| Tout Plex | `rustpilot luma catalog.search term=Orion scope=plex` |
+| Mon serveur | `rustpilot luma catalog.search term=Orion scope=server` ou `rustpilot luma catalog.search term=Orion` |
+
+Après la recherche, attendre que `loading` soit faux dans `rustpilot luma state`, puis lire `rustpilot luma catalog.page`.
+
+- Dans la vue `discover`, relever le GUID complet du titre dans `items[].id` sur la page en cours. Il commence par `plex://movie/` ou `plex://show/`. Le champ `inWatchlist` peut être `null` si Plex n’a pas précisé le statut.
+- Pour ajouter le titre, remplacer `GUID` par cet identifiant dans `rustpilot luma watchlist.set id=GUID listed=true`. Pour le retirer, utiliser `listed=false`. Le GUID doit appartenir aux résultats affichés.
+- `rustpilot luma catalog.open mode=watchlist` ouvre la liste du profil. Dans cette vue, seul le retrait est possible avec le GUID de la page.
+- Sur la fiche d’un média du serveur ou la page des saisons, attendre la fin de `watchlist.checking`. Consulter `watchlist.listed` et utiliser la valeur de `watchlist.id` fournie par `state` pour `watchlist.set`. Un épisode cible toute la série.
+
+Après chaque modification, attendre la fin de `editing` et `loading`, puis vérifier la réponse de Plex dans `state`.
+
+### Accueil et lecture
+
+La commande `rustpilot luma grid.get` lit les quatre lignes de l’accueil. Pour grouper les nouveautés sur la troisième ligne, utiliser `rustpilot luma grid.set block=recentMovies row=3 column=left` puis `rustpilot luma grid.set block=recentShows row=3 column=right`. Les autres blocs sont `banner` et `resume`. La largeur `full` demande une ligne sans autre voisin. Chaque modification est enregistrée immédiatement. `rustpilot luma grid.reset` rétablit la disposition initiale. Un brouillon ouvert dans RustFlix bloque ces modifications jusqu’à sa validation ou son annulation.
+
+La commande `state` expose le menu dans `navigation`, la file, les permissions et le transfert courant. Le champ `theme` indique les couleurs RGBA du fond et de la barre du haut (champ `sidebar`). `custom_frame` indique si Windows a accepté les couleurs de la barre de titre et de la bordure de RustFlix. Sur l’accueil, `catalog.page group=recentMovies` et `catalog.page group=recentShows` lisent les deux rangées. Pendant une lecture, `player.state` indique si le moteur utilise la fenêtre de RustFlix (`embedded`). Les actions `player.previous`, `player.next`, `player.stop` et `player.download` correspondent aux commandes du lecteur. Après une opération asynchrone, relire `state` pour vérifier la fin de l’opération et les erreurs éventuelles.
+
+Dans `player.state`, `pointer_ready` indique que le lecteur est prêt à recevoir la souris. `control_count` donne le nombre de zones de commande actuellement affichées. Il revient à zéro quand elles disparaissent. Les compteurs `pointer_events` et `pointer_actions` indiquent les événements avec position traités et les actions reconnues sur la partie en cours. Ils sont réinitialisés à chaque partie. Aucune coordonnée n’est transmise à RustPilot.

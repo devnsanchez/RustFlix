@@ -1,0 +1,17 @@
+RustFlix utilise libmpv 0.42.0 pour Windows x64, fournie sans modification.
+Le moteur est lié dynamiquement. Il peut être remplacé par une autre
+compilation compatible avec l’API libmpv 2.6 et les options utilisées.
+La licence GNU LGPL 2.1 est reproduite dans LICENSE.LGPL.
+
+Version et code source du moteur
+https://github.com/mpv-player/mpv/releases/tag/v0.42.0
+https://github.com/mpv-player/mpv/tree/v0.42.0
+
+Archive officielle de la compilation LGPL
+https://github.com/mpv-player/mpv/releases/download/v0.42.0/libmpv-v0.42.0-x86_64-w64-mingw32-lgpl.zip
+
+SHA-256 de l’archive vérifié avec la valeur publiée par GitHub
+8e5f77430efc53ef175804ba6618527e3af0448a0dcabf04d3cc72659d1a6fce
+
+SHA-256 de libmpv-2.dll après extraction
+94fb87247732c59915cd59808bc582e843a71c22214b7b6c1e5563aa8149cef4
