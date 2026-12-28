@@ -495,7 +495,7 @@ impl Luma {
             ui.label("Assistant indisponible. Installez RustApps ou téléchargez la mise à jour.");
             ui.hyperlink_to(
                 "Télécharger RustFlix",
-                "https://github.com/devnsanchez/luma-plex/releases/latest",
+                "https://github.com/devnsanchez/RustFlix/releases/latest",
             );
         }
     }

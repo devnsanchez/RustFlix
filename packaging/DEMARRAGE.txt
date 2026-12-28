@@ -1,4 +1,4 @@
-RustFlix 0.5.3   •   Client indépendant pour Plex   •   Windows x64
+RustFlix 0.5.4   •   Client indépendant pour Plex   •   Windows x64
 
 Démarrage
 

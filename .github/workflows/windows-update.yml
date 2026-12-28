@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   package:
-    if: github.repository == 'devnsanchez/luma-plex' && github.ref == 'refs/heads/main'
+    if: github.repository == 'devnsanchez/RustFlix' && github.ref == 'refs/heads/main'
     runs-on: windows-2025
     timeout-minutes: 75
     defaults:
