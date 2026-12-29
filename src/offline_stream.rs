@@ -20,6 +20,7 @@ pub struct LocalStream {
     worker: Option<JoinHandle<()>>,
 }
 struct Source {
+    _lease: super::Lease,
     host: String,
     route: String,
     file: Mutex<super::protection::Reader>,
@@ -28,6 +29,7 @@ struct Source {
 
 impl LocalStream {
     pub fn open(root: &Path, id: &str) -> Result<Self, String> {
+        let lease = super::Lease::acquire(root, id)?;
         let file = open_file(root, id)?;
         let len = file.len;
         let err = |_| "Impossible d’ouvrir la lecture hors connexion.".to_owned();
@@ -35,6 +37,7 @@ impl LocalStream {
         let route = format!("/{}", Uuid::new_v4());
         let url = format!("http://{host}{route}");
         let source = Arc::new(Source {
+            _lease: lease,
             host,
             route,
             file: Mutex::new(file),

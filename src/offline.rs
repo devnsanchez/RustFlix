@@ -1,5 +1,5 @@
 //! Local copies of personal media. The caller supplies one private directory
-//! per authenticated profile and server. Only a download action touches Plex.
+//! per authenticated profile and server. Reading a local copy needs no network.
 use crate::{
     library,
     server::{self, Server},
@@ -25,8 +25,11 @@ use zeroize::{Zeroize, Zeroizing};
 
 #[path = "offline_protection.rs"]
 mod protection;
+#[path = "offline_upgrade.rs"]
+mod upgrade;
+pub use upgrade::Protection;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
 struct MediaKey([u8; 32]);
 impl Drop for MediaKey {
     fn drop(&mut self) {
@@ -56,7 +59,7 @@ static ACTIVE: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 // Store selected scalar fields only. No account data, server URLs, media paths,
 // request headers or raw Plex metadata may reach a manifest.
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Record {
     schema: String,
@@ -101,6 +104,16 @@ fn text(v: &Value, limit: usize) -> String {
     }
 }
 impl Record {
+    fn matches_media(&self, remote: &Value) -> bool {
+        remote["id"] == self.id
+            && remote["kind"] == self.kind
+            && remote["title"] == self.title
+            && remote["show"].as_str().unwrap_or_default() == self.show
+            && remote["year"].as_u64() == self.year
+            && remote["duration"] == self.duration
+            && remote["season"].as_u64() == self.season
+            && remote["episode"].as_u64() == self.episode
+    }
     fn new(item: &Value) -> Result<Self, String> {
         let id = item["id"].as_str().ok_or("Identifiant manquant.")?;
         number(id)?;
@@ -148,9 +161,12 @@ impl Record {
         }
     }
     fn write(&self, dir: &Path) -> Result<(), String> {
+        self.write_scoped(dir.parent().ok_or(INVALID)?, dir, &self.id)
+    }
+    fn write_scoped(&self, root: &Path, dir: &Path, binding: &str) -> Result<(), String> {
         let mut bytes = Zeroizing::new(serde_json::to_vec(self).map_err(|_| STORAGE)?);
         if self.key.is_some() {
-            bytes = protection::manifest(true, dir.parent().ok_or(INVALID)?, &self.id, &bytes)?;
+            bytes = protection::manifest(true, root, binding, &bytes)?;
         }
         if bytes.len() as u64 > MAX_INDEX {
             return Err(STORAGE.into());
@@ -226,6 +242,23 @@ fn stored(root: &Path, id: &str) -> Result<(Record, PathBuf), String> {
     if !metadata(&dir)?.is_dir() {
         return Err(INVALID.into());
     }
+    let protected = dir.join(upgrade::PROTECTED);
+    if upgrade::exists(&protected)? {
+        let rec = manifest_at(root, id, &protected)?;
+        if rec.key.is_none() {
+            return Err(INVALID.into());
+        }
+        validate_data(&rec, &protected)?;
+        return Ok((rec, protected));
+    }
+    let rec = manifest_at(root, id, &dir)?;
+    validate_data(&rec, &dir)?;
+    Ok((rec, dir))
+}
+fn manifest_at(root: &Path, id: &str, dir: &Path) -> Result<Record, String> {
+    if !metadata(dir)?.is_dir() {
+        return Err(INVALID.into());
+    }
     let path = dir.join(INDEX);
     let meta = metadata(&path)?;
     if !meta.is_file() || meta.len() > MAX_INDEX {
@@ -239,7 +272,7 @@ fn stored(root: &Path, id: &str) -> Result<(Record, PathBuf), String> {
         .map_err(|_| INVALID)?;
     let protected = buffer.starts_with(protection::MAGIC);
     let bytes = if let Some(packet) = buffer.strip_prefix(protection::MAGIC) {
-        protection::manifest(false, root, id, packet)?
+        protection::manifest(false, root, &upgrade::binding(dir, id), packet)?
     } else {
         Zeroizing::new(buffer)
     };
@@ -250,14 +283,20 @@ fn stored(root: &Path, id: &str) -> Result<(Record, PathBuf), String> {
     if rec.schema != SCHEMA || rec.id != id || !accepted(&rec.kind) || rec.bytes == 0 {
         return Err(INVALID.into());
     }
+    Ok(rec)
+}
+fn validate_data(rec: &Record, dir: &Path) -> Result<(), String> {
     let data = metadata(&dir.join(DATA))?;
     if !data.is_file() || Some(data.len()) != rec.disk_size() {
         return Err(INVALID.into());
     }
-    Ok((rec, dir))
+    Ok(())
 }
 fn open_file(root: &Path, id: &str) -> Result<protection::Reader, String> {
     let (rec, dir) = stored(root, id)?;
+    reader_at(&rec, &dir)
+}
+fn reader_at(rec: &Record, dir: &Path) -> Result<protection::Reader, String> {
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(windows)]
@@ -275,7 +314,12 @@ fn open_file(root: &Path, id: &str) -> Result<protection::Reader, String> {
 }
 
 pub fn find(root: &Path, id: &str) -> Result<Value, String> {
-    stored(root, id).map(|(rec, _)| rec.value())
+    let (rec, dir) = stored(root, id)?;
+    let added = rec.added;
+    let mut value = rec.value();
+    value["added"] = added.into();
+    value["pendingProtection"] = upgrade::pending(&dir)?.into();
+    Ok(value)
 }
 fn visit(root: &Path, mut add: impl FnMut(u64, Record)) -> Result<(), String> {
     if root.try_exists().map_err(|_| INVALID)? {
@@ -384,14 +428,22 @@ pub fn set_offset(root: &Path, id: &str, offset: u64) -> Result<(), String> {
     } else {
         offset
     };
-    rec.write(&dir)
+    rec.write_scoped(root, &dir, &upgrade::binding(&dir, id))
 }
 pub fn remove(root: &Path, id: &str) -> Result<(), String> {
     let _guard = EDIT.lock().map_err(|_| STORAGE)?;
     remove_one(root, id)
 }
 fn remove_one(root: &Path, id: &str) -> Result<(), String> {
+    let _lease = Lease::acquire(root, id)?;
     let (_, dir) = stored(root, id)?;
+    let base = dir_for(root, id)?;
+    if upgrade::pending(&dir)? {
+        return Err(upgrade::PENDING.into());
+    }
+    if base != dir {
+        upgrade::only(&base, &[upgrade::PROTECTED])?;
+    }
     // Refuse ambiguous directories. Never remove recursively or take any path
     // from a title, manifest or server value.
     for entry in fs::read_dir(&dir).map_err(|_| INVALID)? {
@@ -403,7 +455,14 @@ fn remove_one(root: &Path, id: &str) -> Result<(), String> {
     fs::remove_file(dir.join(DATA))
         .map_err(|_| "Impossible de supprimer la copie. Arrêtez la lecture puis réessayez.")?;
     fs::remove_file(dir.join(INDEX))
-        .and_then(|_| fs::remove_dir(dir))
+        .and_then(|_| fs::remove_dir(&dir))
+        .and_then(|_| {
+            if dir == base {
+                Ok(())
+            } else {
+                fs::remove_dir(base)
+            }
+        })
         .map_err(|_| "Le média a été supprimé mais le dossier est resté sur le disque.".into())
 }
 
@@ -411,7 +470,7 @@ fn remove_one(root: &Path, id: &str) -> Result<(), String> {
 /// time to decide what to delete and never remove a parent directory.
 pub struct CopyPlan {
     root: PathBuf,
-    items: Vec<(String, u64, u64)>,
+    items: Vec<(String, u64, u64, bool)>,
     pub bytes: u64,
     pub legacy: usize,
     pub skipped: usize,
@@ -439,22 +498,28 @@ impl CopyPlan {
             let Some(id) = name.to_str().and_then(|n| n.strip_prefix(PREFIX)) else {
                 continue;
             };
-            let Ok((rec, _)) = stored(&plan.root, id) else {
+            let Ok((rec, dir)) = stored(&plan.root, id) else {
                 plan.skipped += 1;
                 continue;
             };
+            if upgrade::pending(&dir).unwrap_or(true) {
+                plan.skipped += 1;
+                continue;
+            }
             plan.bytes = plan.bytes.saturating_add(rec.bytes);
             plan.legacy += usize::from(rec.key.is_none());
-            plan.items.push((rec.id, rec.added, rec.bytes));
+            plan.items
+                .push((rec.id, rec.added, rec.bytes, rec.key.is_some()));
         }
         Ok(plan)
     }
     pub fn erase(self) -> Result<(), String> {
         let _guard = EDIT.lock().map_err(|_| STORAGE)?;
         let mut failed = 0;
-        for (id, added, bytes) in self.items {
-            if !stored(&self.root, &id).is_ok_and(|(r, _)| r.added == added && r.bytes == bytes)
-                || remove_one(&self.root, &id).is_err()
+        for (id, added, bytes, protected) in self.items {
+            if !stored(&self.root, &id).is_ok_and(|(r, _)| {
+                r.added == added && r.bytes == bytes && r.key.is_some() == protected
+            }) || remove_one(&self.root, &id).is_err()
             {
                 failed += 1;
             }
@@ -485,17 +550,7 @@ impl Resume {
         Self::positions(record, &remote)
     }
     fn positions(rec: Record, remote: &Value) -> Result<Self, String> {
-        if rec.duration == 0
-            || remote["id"] != rec.id
-            || remote["kind"] != rec.kind
-            || remote["title"] != rec.title
-            || remote["show"].as_str().unwrap_or_default() != rec.show
-            || remote["year"].as_u64() != rec.year
-            || remote["duration"] != rec.duration
-            || remote["season"].as_u64() != rec.season
-            || remote["episode"].as_u64() != rec.episode
-            || rec.offset >= rec.duration
-        {
+        if rec.duration == 0 || !rec.matches_media(remote) || rec.offset >= rec.duration {
             return Err("La version sur le serveur diffère de la copie locale.".into());
         }
         let pos = remote["offset"]
@@ -554,6 +609,7 @@ impl Drop for Staging {
 struct Lease(PathBuf);
 impl Lease {
     fn acquire(root: &Path, id: &str) -> Result<Self, String> {
+        number(id)?;
         // The profile directory and numeric id have already passed dir_for.
         // Normalize the existing directory only, never the untrusted target.
         let key = fs::canonicalize(root).map_err(|_| STORAGE)?.join(id);

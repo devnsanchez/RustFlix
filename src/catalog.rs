@@ -569,7 +569,7 @@ impl Luma {
     }
 
     pub(super) fn start_queue(&mut self, queue: Queue) {
-        if self.extra.editing && self.view.mode == "file" {
+        if self.extra.protection.is_some() || (self.extra.editing && self.view.mode == "file") {
             self.error = "Attendez la fin de la modification de la copie locale.".to_owned();
             return;
         }

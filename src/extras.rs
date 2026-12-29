@@ -6,6 +6,7 @@ use crate::{
 };
 
 pub(super) enum Confirm {
+    Protect(Arc<offline::Protection>),
     Logout(Option<offline::CopyPlan>),
     Resume(offline::Resume),
     RemoveFile(String),
@@ -20,6 +21,7 @@ pub(super) struct Extras {
     pub local: bool,
     pub photo: Option<String>,
     pub editing: bool,
+    pub protection: Option<Arc<offline::Protection>>,
     pub watchlist_edit: Option<(String, bool)>,
     pub after: Option<View>,
     pub downloads: DownloadQueue,
@@ -75,6 +77,23 @@ impl Luma {
         self.api.change(self.serial, move || change.send(&s));
     }
     pub(super) fn notifications(&mut self, ui: &mut Ui, r: Rect) {
+        if let Some(task) = &self.extra.protection {
+            let (label, fraction) = task.progress();
+            let dialog = Modal::new(Id::new("protect-copy")).show(ui.ctx(), |ui| {
+                ui.set_width(385.);
+                ui.heading("Protection du téléchargement");
+                ui.label(label);
+                ui.add(ProgressBar::new(fraction).show_percentage());
+                if action(ui, "Interrompre") {
+                    task.cancel();
+                }
+            });
+            if dialog.should_close() {
+                task.cancel();
+            }
+            ui.ctx().request_repaint_after(Duration::from_millis(150));
+            return;
+        }
         if let Some((msg, until)) = self.extra.notice {
             if until <= Instant::now() {
                 self.extra.notice = None;
@@ -98,9 +117,13 @@ impl Luma {
         };
         let details;
         let (heading, explain) = match ask {
+            Confirm::Protect(task) => {
+                details = task.explanation();
+                ("Protéger cette copie ?", details.as_str())
+            }
             Confirm::Logout(plan) => {
                 details=match plan {
-                    Some(p)=>format!("Ce profil et ce serveur sur ce PC uniquement. {} copie(s), {:.1} Mio, dont {} sans chiffrement. {} dossier(s) illisible(s) resteront en place. Les versions sur Plex sont conservées.",p.count(),p.bytes as f64/1048576.,p.legacy,p.skipped),
+                    Some(p)=>format!("Ce profil et ce serveur sur ce PC uniquement. {} copie(s), {:.1} Mio, dont {} sans chiffrement. {} dossier(s) illisible(s) ou en attente de protection resteront en place. Les versions sur Plex sont conservées.",p.count(),p.bytes as f64/1048576.,p.legacy,p.skipped),
                     None=>"Les copies n’ont pas pu être vérifiées. La déconnexion les conservera sur ce PC.".to_owned(),
                 };
                 ("Se déconnecter ?", details.as_str())
@@ -192,6 +215,26 @@ impl Luma {
 
     pub(super) fn confirm_change(&mut self, command: Confirm) {
         match command {
+            Confirm::Protect(task) => {
+                if self.extra.editing
+                    || self.extra.downloads.busy()
+                    || !self.playing.is_empty()
+                    || self.closing.is_some()
+                {
+                    self.error = "Terminez la lecture, les transferts et les modifications avant de protéger cette copie.".into();
+                    return;
+                }
+                let (Some(root), Some(server)) = (self.extra.root.clone(), self.server.clone())
+                else {
+                    self.error = "Reconnectez ce profil à Plex pour vérifier ses droits.".into();
+                    return;
+                };
+                self.error.clear();
+                self.extra.editing = true;
+                self.extra.protection = Some(task.clone());
+                self.api
+                    .change(self.serial, move || task.apply(&root, &server));
+            }
             Confirm::Logout(Some(plan)) => self.leave(Job::EraseAndLogout(plan)),
             Confirm::Logout(None) => self.leave(Job::Logout),
             Confirm::Resume(pair) => self.apply_position(pair, true),
@@ -369,11 +412,14 @@ impl Luma {
         page_style(ui);
         let id = value(m, "id");
         if self.view.mode == "file" {
+            let pending = m["pendingProtection"] == true;
             ui.horizontal_wrapped(|ui| {
                 ui.label(
                     RichText::new(format!(
                         "{}   ·   {:.1} Mio",
-                        if m["protected"] == true {
+                        if pending {
+                            "Protection inachevée · fichiers en clair"
+                        } else if m["protected"] == true {
                             "Chiffré sous Windows"
                         } else {
                             "Ancienne copie en clair"
@@ -382,7 +428,17 @@ impl Luma {
                     ))
                     .color(DIM),
                 );
-                if action(ui, "Supprimer la copie locale") {
+                if pending || m["protected"] != true {
+                    if self.server.as_ref().is_some_and(Server::can_download) {
+                        let label = if pending { "Terminer la protection" } else { "Protéger cette copie" };
+                        if action(ui, label) {
+                            self.extra.confirm = Some(Confirm::Protect(Arc::new(offline::Protection::new(m.clone()))));
+                        }
+                    } else {
+                        ui.label("Protection disponible avec le profil et le serveur autorisés en ligne.");
+                    }
+                }
+                if !pending && action(ui, "Supprimer la copie locale") {
                     self.extra.confirm = Some(Confirm::RemoveFile(id.into()));
                 }
                 if self.server.is_some()

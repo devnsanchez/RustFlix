@@ -102,7 +102,7 @@ jobs:
               exit 0
             }
           }
-          $notes = "Installez RustFlix pour Windows x64 depuis RustApps ou avec le MSI. Reconnectez-vous en ligne après la mise à jour. Les anciennes copies restent en clair, supprimez-les puis téléchargez-les de nouveau pour les protéger. Dans les réglages, choisissez Mettre à jour."
+          $notes = "Installez RustFlix pour Windows x64 depuis RustApps ou avec le MSI. Reconnectez-vous en ligne après la mise à jour. Pour les anciennes copies en clair, ouvrez Téléchargements puis Terminés et choisissez Protéger cette copie. Dans les réglages, choisissez Mettre à jour."
           $actual = ./tools/Sign-Installer.ps1 -VerifyOnly -Version $env:VERSION -Path $env:ASSET
           if (!$actual -or $actual -cne $env:VERIFIED_DIGEST) { throw 'Paquet signé modifié.' }
           Write-Host "SHA-256 définitif du paquet signé · $actual"

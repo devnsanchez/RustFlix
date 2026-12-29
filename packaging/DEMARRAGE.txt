@@ -154,10 +154,14 @@ Hors ligne
   Pour démarrer sans réseau, lance RustFlix.exe --hors-ligne.
 • Les épisodes téléchargés d’une même saison s’enchaînent dans l’ordre.
   La lecture s’arrête si le numéro suivant manque ou apparaît en double.
-• La position hors ligne reste locale. Les copies ne sont pas chiffrées.
-  Elles restent dans %LOCALAPPDATA%\Luma-Plex\Downloads après déconnexion.
-  Sur un PC partagé, supprime tes copies depuis RustFlix avant de te déconnecter
-  ou utilise une session Windows séparée.
+• Au retour en ligne, utilise « Comparer la reprise avec Plex » pour choisir
+  la position à garder. Aucune position locale n’est envoyée automatiquement.
+• Pour une ancienne copie en clair, ouvre sa fiche en ligne avec le profil
+  autorisé. Choisis « Protéger cette copie » si le bouton est disponible.
+  Arrête la lecture et les transferts. Vérifie l’espace libre indiqué.
+  RustFlix compare les fichiers avant de retirer l’original. Si le travail
+  a été interrompu, rouvre la fiche et choisis « Terminer la protection ».
+  La déconnexion conserve les dossiers dont la protection reste à terminer.
 
 Consommation
 

@@ -7,6 +7,8 @@
 *.pdb
 *.exe
 *.log
+media.json
+content.bin
 
 
 /archive-0.2-native/

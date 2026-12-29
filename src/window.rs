@@ -480,6 +480,7 @@ impl Luma {
                 }
                 Ok(Update::Edit(serial, result)) => {
                     self.extra.editing = false;
+                    let protecting = self.extra.protection.take().is_some();
                     let watchlist_edit = self.extra.watchlist_edit.take();
                     match result {
                         Ok(msg) => {
@@ -494,7 +495,12 @@ impl Luma {
                             }
                             self.extra.notify(msg);
                         }
-                        Err(e) => self.error = e,
+                        Err(e) => {
+                            if protecting && self.serial == serial {
+                                self.refresh();
+                            }
+                            self.error = e;
+                        }
                     }
                     self.extra.after = None;
                     continue;
@@ -1085,14 +1091,23 @@ impl eframe::App for Luma {
             self.pilot = Some(server);
         }
         self.art.tick(ctx, self.settings.small_cache);
-        if close && (self.api.playing.load(Ordering::Acquire) || self.extra.downloads.busy()) {
+        if close
+            && (self.api.playing.load(Ordering::Acquire)
+                || self.extra.downloads.busy()
+                || self.extra.protection.is_some())
+        {
+            if let Some(task) = &self.extra.protection {
+                task.cancel();
+            }
             self.api.interrupt(false);
             let _ = self.cancel_downloads(None);
             self.closing.get_or_insert_with(Instant::now);
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
         }
         if let Some(close) = self.closing {
-            if (!self.api.playing.load(Ordering::Acquire) && !self.extra.downloads.busy())
+            if (!self.api.playing.load(Ordering::Acquire)
+                && !self.extra.downloads.busy()
+                && self.extra.protection.is_none())
                 || close.elapsed() > Duration::from_secs(6)
             {
                 self.closing = None;

@@ -101,15 +101,25 @@ pub(super) struct Writer {
     block: u64,
     pending: Zeroizing<Vec<u8>>,
 }
-impl Writer {
-    pub fn new(file: File, secret: &mut [u8; 32]) -> Result<Self, String> {
-        SystemRandom::new().fill(secret).map_err(|_| PROTECTION)?;
-        Ok(Self {
+pub(super) struct Prepared(LessSafeKey);
+impl Prepared {
+    // Consuming the prepared key prevents a second writer using its nonces.
+    pub fn open(self, file: File) -> Writer {
+        Writer {
             file,
-            cipher: cipher(secret)?,
+            cipher: self.0,
             block: 0,
             pending: Zeroizing::new(Vec::with_capacity(BLOCK_SIZE + TAG)),
-        })
+        }
+    }
+}
+impl Writer {
+    pub fn prepare(secret: &mut [u8; 32]) -> Result<Prepared, String> {
+        SystemRandom::new().fill(secret).map_err(|_| PROTECTION)?;
+        cipher(secret).map(Prepared)
+    }
+    pub fn new(file: File, secret: &mut [u8; 32]) -> Result<Self, String> {
+        Ok(Self::prepare(secret)?.open(file))
     }
     fn flush_block(&mut self) -> Result<(), String> {
         if self.block >= u32::MAX as u64 {
