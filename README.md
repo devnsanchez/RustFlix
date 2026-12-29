@@ -246,3 +246,9 @@ La commande `rustpilot luma grid.get` lit les quatre lignes de l’accueil. Pour
 La commande `state` expose le menu dans `navigation`, la file, les permissions et le transfert courant. Le champ `theme` indique les couleurs RGBA du fond et de la barre du haut (champ `sidebar`). `custom_frame` indique si Windows a accepté les couleurs de la barre de titre et de la bordure de RustFlix. Sur l’accueil, `catalog.page group=recentMovies` et `catalog.page group=recentShows` lisent les deux rangées. Pendant une lecture, `player.state` indique si le moteur utilise la fenêtre de RustFlix (`embedded`). Les actions `player.previous`, `player.next`, `player.stop` et `player.download` correspondent aux commandes du lecteur. Après une opération asynchrone, relire `state` pour vérifier la fin de l’opération et les erreurs éventuelles.
 
 Dans `player.state`, `pointer_ready` indique que le lecteur est prêt à recevoir la souris. `control_count` donne le nombre de zones de commande actuellement affichées. Il revient à zéro quand elles disparaissent. Les compteurs `pointer_events` et `pointer_actions` indiquent les événements avec position traités et les actions reconnues sur la partie en cours. Ils sont réinitialisés à chaque partie. Aucune coordonnée n’est transmise à RustPilot.
+
+## Licence du code original
+
+Le code original de devnsanchez dans ce projet est distribué sous [licence MIT](LICENSE). Conservez la mention de droit d’auteur et le texte de la licence dans les copies et les parties substantielles du logiciel.
+
+Le moteur libmpv, les bibliothèques et les ressources externes conservent leurs conditions. Voir aussi [les notices du module de téléchargement](packaging/LICENCES.txt). Cette licence n’accorde aucun droit sur le service Plex ou les médias. Les noms, marques, logos et éléments appartenant à des tiers ne sont pas couverts par cette autorisation.

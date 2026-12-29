@@ -29,6 +29,10 @@
             <File Id="Exe2" Source="$(var.Dist)\DEMARRAGE.txt" />
             <RegistryValue Root="HKCU" Key="Software\RustPilot\Installations\luma" Name="File2" Type="string" Value="[#Exe2]" KeyPath="yes" />
           </Component>
+          <Component Id="ApplicationLicense" Guid="61214CEC-8A5D-4D93-B00E-5199C61F4C0B">
+            <File Id="OriginalCodeMIT" Name="LICENCE-APPLICATION.txt" Source="$(var.Root)\LICENSE" />
+            <RegistryValue Root="HKCU" Key="Software\RustPilot\Installations\luma" Name="ApplicationLicense" Type="string" Value="[#OriginalCodeMIT]" KeyPath="yes" />
+          </Component>
           <Component Id="OfflineNotices" Guid="89C1295F-E649-4945-B066-71EE5AE8D337">
             <File Id="OfflineLicenses" Source="$(var.Root)\packaging\LICENCES.txt" />
             <RegistryValue Root="HKCU" Key="Software\RustPilot\Installations\luma" Name="OfflineNotices" Type="string" Value="[#OfflineLicenses]" KeyPath="yes" />
@@ -72,6 +76,7 @@
       <ComponentRef Id="File3" />
       <ComponentRef Id="File4" />
       <ComponentRef Id="File5" />
+      <ComponentRef Id="ApplicationLicense" />
       <ComponentRef Id="OfflineNotices" />
       <ComponentRef Id="PreserveStartup" />
       <ComponentRef Id="RetireLumaStartup" />

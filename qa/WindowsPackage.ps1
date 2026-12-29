@@ -54,7 +54,35 @@ try {
     Assert-RustFlixTable 'SELECT `Value` FROM `Property` WHERE `Property` = ''ARPPRODUCTICON''' 'RustFlix.ico'
     Assert-RustFlixTable 'SELECT `DefaultDir` FROM `Directory` WHERE `Directory` = ''INSTALLFOLDER''' 'RustFlix'
     Assert-RustFlixTable 'SELECT `FileName` FROM `File` WHERE `File` = ''Exe1''' 'RustFlix.exe'
-    Assert-RustFlixTable 'SELECT `FileName` FROM `File` WHERE `File` = ''OfflineLicenses''' 'LICENCES.txt'
+    function Assert-RustFlixNotice($Id, $Name, $Source, $Directory) {
+        # Compare the source with the MSI's own record for each unversioned file.
+        # FileHash is an integrity check for packaging, independent of signing.
+        $reference = $installer.FileHash((Resolve-Path -LiteralPath $Source).Path, 0)
+        $view = $db.OpenView(('SELECT `FileName`,`Component_` FROM `File` WHERE `File` = ''{0}''' -f $Id))
+        try {
+            $view.Execute()
+            $row = $view.Fetch()
+            if (!$row -or ($row.StringData(1) -split '\|')[-1] -cne $Name -or $view.Fetch()) {
+                throw "Notice MSI absente ou mal nommée pour $Name"
+            }
+            $component = $row.StringData(2)
+        } finally {
+            $view.Close()
+            $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($view)
+        }
+        Assert-RustFlixTable ('SELECT `Directory_` FROM `Component` WHERE `Component` = ''{0}''' -f $component) $Directory
+        Assert-RustFlixTable ('SELECT `Feature_` FROM `FeatureComponents` WHERE `Component_` = ''{0}''' -f $component) 'App'
+        # Per-user component with a registry key path, removed on uninstall.
+        Assert-RustFlixTable ('SELECT `Attributes` FROM `Component` WHERE `Component` = ''{0}''' -f $component) '260'
+        foreach ($i in 1..4) {
+            Assert-RustFlixTable ('SELECT `HashPart{0}` FROM `MsiFileHash` WHERE `File_` = ''{1}''' -f $i,$Id) $reference.IntegerData($i)
+        }
+    }
+    Assert-RustFlixNotice 'OriginalCodeMIT' 'LICENCE-APPLICATION.txt' "$root\LICENSE" 'INSTALLFOLDER'
+    Assert-RustFlixNotice 'OfflineLicenses' 'LICENCES.txt' "$root\packaging\LICENCES.txt" 'INSTALLFOLDER'
+    Assert-RustFlixNotice 'Exe2' 'DEMARRAGE.txt' "$root\packaging\DEMARRAGE.txt" 'INSTALLFOLDER'
+    Assert-RustFlixNotice 'Exe4' 'ORIGINE.txt' "$root\packaging\ORIGINE.txt" 'Moteur'
+    Assert-RustFlixNotice 'Exe5' 'LICENSE.LGPL' "$root\packaging\LICENSE.LGPL" 'Moteur'
     Assert-RustFlixTable 'SELECT `Target` FROM `Shortcut` WHERE `Name` = ''RustFlix''' '[#Exe1]'
     Assert-RustFlixTable 'SELECT `Icon_` FROM `Shortcut` WHERE `Name` = ''RustFlix''' 'RustFlix.ico'
     Assert-RustFlixTable 'SELECT `Value` FROM `Registry` WHERE `Component_` = ''PreserveStartup''' '"[#Exe1]"'
@@ -64,4 +92,4 @@ try {
     if ($db) { $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($db) }
     $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($installer)
 }
-Write-Output "RustFlix $version – programme, 10 icônes et tables MSI vérifiés."
+Write-Output "RustFlix $version – programme, 10 icônes, guide, licence MIT et notices tierces vérifiés dans le MSI."
