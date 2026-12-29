@@ -90,9 +90,26 @@ fn resume_index(items: &[Value]) -> Option<usize> {
 #[derive(Clone, Copy, Default)]
 struct SeasonSummary {
     resume: Option<usize>,
+    first_unseen: Option<usize>,
     watched: usize,
     show: Option<usize>,
     playable: bool,
+}
+
+impl SeasonSummary {
+    fn highlighted(self) -> Option<usize> {
+        self.resume.or(self.first_unseen)
+    }
+
+    fn status(self, count: usize) -> String {
+        match self.watched {
+            0 if self.resume.is_some() => "Saison en cours".into(),
+            0 => "Saison à découvrir".into(),
+            n if n == count => "Saison terminée".into(),
+            1 => format!("1 épisode vu sur {count}"),
+            n => format!("{n} épisodes vus sur {count}"),
+        }
+    }
 }
 
 // Keep indices only. A refresh or Arc::make_mut changes the allocation, even
@@ -108,9 +125,21 @@ impl SeasonCache {
         debug_assert_eq!(view.mode, "season");
         if self.page.as_ptr() != Arc::as_ptr(data) {
             let items = rows(&data["items"]);
+            let watched = items.iter().filter(|m| m["watched"] == true).count();
+            let resume = resume_index(items);
+            // Only offer the shortcut between episodes. Keep "Tout lire" as
+            // the main action for a new season or a complete rewatch.
+            let first_unseen = if resume.is_none() && watched > 0 && watched < items.len() {
+                items
+                    .iter()
+                    .position(|m| m["kind"] == "episode" && m["watched"] == false)
+            } else {
+                None
+            };
             self.summary = SeasonSummary {
-                resume: resume_index(items),
-                watched: items.iter().filter(|m| m["watched"] == true).count(),
+                resume,
+                first_unseen,
+                watched,
                 show: items.iter().position(|m| !value(m, "showId").is_empty()),
                 playable: Queue::offered(view, items),
             };
@@ -981,7 +1010,7 @@ impl Luma {
     }
 
     fn season_heading(&mut self, ui: &mut Ui, data: &Value, summary: SeasonSummary) {
-        let resume = summary.resume;
+        let highlighted = summary.highlighted();
         let items = rows(&data["items"]);
         // A temporary transfer/error banner must not shift a scrolled season.
         let compact = ui.available_width() < 790. || ui.ctx().screen_rect().height() < 640.;
@@ -990,7 +1019,7 @@ impl Luma {
         if !ui.is_rect_visible(r) {
             return;
         }
-        let item = &items[resume.unwrap_or(0)];
+        let item = &items[highlighted.unwrap_or(0)];
         let path = value(item, "art");
         if !path.is_empty()
             && let Some(tex) = self.art.get(self.server.as_ref(), path, true)
@@ -1017,17 +1046,20 @@ impl Luma {
             FG,
             1,
         );
-        let progress = match summary.watched {
-            0 if resume.is_some() => "Saison en cours".to_owned(),
-            0 => "Saison à découvrir".to_owned(),
-            1 => "1 épisode vu".to_owned(),
-            n => format!("{n} épisodes vus"),
-        };
-        label(ui, pos2(x, y + 55.), &progress, 14., false, FG);
+        let progress = summary.status(items.len());
+        label(ui, pos2(x, y + 55.), &progress, 14., true, ACCENT);
+        if summary.watched > 0 {
+            progress_track(
+                ui,
+                area(x, y + 69., text_width.min(320.), PROGRESS_HEIGHT),
+                summary.watched as f32 / items.len() as f32,
+                HOVER,
+            );
+        }
         if !compact {
             clipped(
                 ui,
-                area(x, y + 76., text_width, 42.),
+                area(x, y + 84., text_width, 42.),
                 value(item, "summary"),
                 14.,
                 false,
@@ -1036,9 +1068,13 @@ impl Luma {
             );
         }
         let action_y = r.bottom() - 56.;
-        if let Some(i) = resume {
+        if let Some(i) = highlighted {
             let n = item["episode"].as_u64().unwrap_or(i as u64 + 1);
-            let text = format!("Reprendre l’épisode {n}");
+            let text = if summary.resume.is_some() {
+                format!("Reprendre l’épisode {n}")
+            } else {
+                format!("Lire l’épisode {n}")
+            };
             if button(
                 ui,
                 area(x, action_y, 220., 38.),
@@ -1055,7 +1091,7 @@ impl Luma {
             let show_id = value(item, "showId");
             let show = value(item, "show");
             let b = area(
-                x + if resume.is_some() { 232. } else { 0. },
+                x + if highlighted.is_some() { 232. } else { 0. },
                 action_y,
                 166.,
                 38.,
@@ -1085,7 +1121,14 @@ impl Luma {
                 list.width() - 60.,
                 STEP - 6.,
             );
-            let play = area(row.right() - 145., row.center().y - 20., 129., 40.);
+            let compact = row.width() < 500.;
+            let play_width = if compact { 92. } else { 129. };
+            let play = area(
+                row.right() - play_width - 12.,
+                row.center().y - 20.,
+                play_width,
+                40.,
+            );
             let mut details = row;
             let download = area(play.left() - 48., play.top(), 40., 40.);
             details.max.x = download.left() - 6.;
@@ -1105,7 +1148,10 @@ impl Luma {
             ) {
                 self.download_title(m.clone());
             }
-            let open = hit(ui, details, ("episode", i)).on_hover_text("Voir la fiche de l’épisode");
+            let open = hit(ui, details, ("episode", i)).on_hover_ui(|ui| {
+                ui.label(title(m));
+            });
+            open.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), title(m)));
             let over = open.hovered() || open.has_focus();
             let width = (row.width() * 0.20).min(136.);
             let thumb = Rect::from_center_size(
@@ -1125,9 +1171,9 @@ impl Luma {
             let resume = in_progress(m);
             let number = m["episode"].as_u64().unwrap_or(i as u64 + 1);
             let mut meta = format!("Épisode {number:02}");
-            if resume {
+            if resume && !compact {
                 meta.push_str(&format!("   ·   {} / {}", clock(offset), clock(duration)));
-            } else if duration > 0 {
+            } else if duration > 0 && !compact {
                 meta.push_str(&format!("   ·   {}", clock(duration)));
             }
             let x = thumb.right() + 18.;
@@ -1150,7 +1196,18 @@ impl Luma {
                 if over { ACCENT } else { FG },
                 1,
             );
-            clipped(ui, line(61., 24.), value(m, "summary"), 14., false, DIM, 1);
+            let timing;
+            let extra = if compact && duration > 0 {
+                timing = if resume {
+                    format!("{} / {}", clock(offset), clock(duration))
+                } else {
+                    clock(duration)
+                };
+                timing.as_str()
+            } else {
+                value(m, "summary")
+            };
+            clipped(ui, line(61., 24.), extra, 14., false, DIM, 1);
             if open.clicked() {
                 self.open(next_view(m), true);
             }
@@ -1159,7 +1216,7 @@ impl Luma {
                 play,
                 &format!("play-{i}"),
                 if resume { "Reprendre" } else { "Lire" },
-                PLAY,
+                if compact { "" } else { PLAY },
                 false,
             ) {
                 self.start_queue(Queue::from_season(&self.view, data, m));
@@ -1173,7 +1230,7 @@ impl Luma {
         let (current, playable) = if season {
             let summary = self.season_cache.get(data, &self.view);
             self.season_heading(ui, data, summary);
-            (summary.resume, summary.playable)
+            (summary.highlighted(), summary.playable)
         } else {
             (None, Queue::offered(&self.view, items))
         };
@@ -1638,6 +1695,32 @@ mod tests {
         assert_eq!(resume_index(rows(&page)), Some(2));
         assert_eq!(resume_index(&rows(&page)[..2]), None);
         assert_eq!(resume_index(&[]), None);
+    }
+
+    #[test]
+    fn season_shortcut_prefers_partial_playback_then_first_unseen_in_server_order() {
+        let mut cache = SeasonCache::default();
+        let view = View::new("season", "Saison 1");
+        let mut page = Arc::new(json!({"items":[
+            {"kind":"episode", "episode":1, "watched":false},
+            {"kind":"episode", "episode":3, "watched":false},
+            {"kind":"episode", "episode":4, "watched":false, "duration":30000}
+        ]}));
+        assert_eq!(cache.get(&page, &view).highlighted(), None);
+        Arc::make_mut(&mut page)["items"][0]["watched"] = true.into();
+        let summary = cache.get(&page, &view);
+        assert_eq!(summary.highlighted(), Some(1));
+        assert_eq!(summary.status(3), "1 épisode vu sur 3");
+        Arc::make_mut(&mut page)["items"][2]["offset"] = 15000.into();
+        assert_eq!(cache.get(&page, &view).highlighted(), Some(2));
+        let data = Arc::make_mut(&mut page);
+        data["items"][2]["offset"] = 0.into();
+        for item in data["items"].as_array_mut().unwrap() {
+            item["watched"] = true.into();
+        }
+        let done = cache.get(&page, &view);
+        assert_eq!(done.highlighted(), None);
+        assert_eq!(done.status(3), "Saison terminée");
     }
 
     #[test]

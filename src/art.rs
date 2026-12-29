@@ -93,6 +93,7 @@ pub struct Art {
     seq: u64,
     used: usize,
     small: bool,
+    queue_full: bool,
     tx: mpsc::SyncSender<Task>,
     results: mpsc::Receiver<Answer>,
 }
@@ -149,11 +150,18 @@ impl Art {
                         return;
                     };
                     if generation.load(Ordering::Acquire) != id {
+                        // A new page may have found only obsolete requests in
+                        // the full queue. Give it a chance to fill this slot.
+                        wake.request_repaint();
                         continue;
                     }
                     // The server can return an original-size fallback. Bound that too.
-                    let image = server
-                        .picture(&key.0, size)
+                    let reply = server.picture(&key.0, size);
+                    if generation.load(Ordering::Acquire) != id {
+                        wake.request_repaint();
+                        continue;
+                    }
+                    let image = reply
                         .ok()
                         .and_then(|(_, bytes)| decode_bounded(&bytes, size));
                     if out.send((id, key, image)).is_err() {
@@ -169,6 +177,7 @@ impl Art {
             seq: 0,
             used: 0,
             small: false,
+            queue_full: false,
             tx,
             results,
         }
@@ -189,6 +198,7 @@ impl Art {
         }
     }
     pub fn tick(&mut self, ctx: &egui::Context, small: bool) {
+        self.queue_full = false;
         if self.small != small {
             self.reset(true);
             self.small = small;
@@ -248,19 +258,25 @@ impl Art {
             entry.last = self.seq;
             return entry.tex.clone();
         }
-        if !size.pending.contains(path)
+        // After the first rejection, avoid allocating more paths and server
+        // copies until the next frame. Cached textures remain available.
+        if !self.queue_full
+            && !size.pending.contains(path)
             && let Some(server) = server
-            && self
-                .tx
-                .try_send((
-                    self.serial.load(Ordering::Acquire),
-                    (path.to_owned(), wide),
-                    server.clone(),
-                    bounds(wide, self.small),
-                ))
-                .is_ok()
         {
-            size.pending.insert(path.to_owned());
+            let task = (
+                self.serial.load(Ordering::Acquire),
+                (path.to_owned(), wide),
+                server.clone(),
+                bounds(wide, self.small),
+            );
+            match self.tx.try_send(task) {
+                Ok(()) => {
+                    size.pending.insert(path.to_owned());
+                }
+                Err(mpsc::TrySendError::Full(_)) => self.queue_full = true,
+                Err(mpsc::TrySendError::Disconnected(_)) => {}
+            }
         }
         None
     }
@@ -272,6 +288,72 @@ impl Art {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_queue_retries_visible_art_without_losing_cached_textures() {
+        let ctx = egui::Context::default();
+        let server = Server::local("http://127.0.0.1", "fixture");
+        let mut art = Art::new(&ctx);
+        let (tx, busy) = mpsc::sync_channel(1);
+        art.tx = tx;
+        let (send, results) = mpsc::channel();
+        art.results = results;
+        let img = ColorImage::new([1, 1], egui::Color32::WHITE);
+        send.send((0, ("saved".into(), false), Some(img.clone())))
+            .unwrap();
+        art.tick(&ctx, false);
+        art.get(Some(&server), "old", true);
+        art.reset(false);
+        art.get(Some(&server), "new", false);
+        assert!(art.queue_full);
+        assert!(art.get(Some(&server), "saved", false).is_some());
+        let (generation, key, _, _) = busy.try_recv().unwrap();
+        send.send((generation, key, Some(img))).unwrap();
+        assert!(art.sizes[0].pending.is_empty());
+        art.tick(&ctx, false);
+        assert!(art.get(None, "old", true).is_none());
+        art.get(Some(&server), "new", false);
+        art.get(Some(&server), "new", false);
+        assert_eq!(busy.try_recv().unwrap().1.0, "new");
+        assert!(busy.try_recv().is_err());
+        assert!(!art.queue_full);
+        assert_eq!(art.sizes[0].pending.len(), 1);
+    }
+
+    // Isolate submission cost from network latency, image decoding and drawing.
+    #[test]
+    #[ignore = "manual CPU measurement with a busy artwork queue"]
+    fn busy_queue_cost() {
+        let ctx = egui::Context::default();
+        let server = Server::local("http://127.0.0.1", "fixture");
+        let mut art = Art::new(&ctx);
+        let (tx, _busy) = mpsc::sync_channel(0);
+        art.tx = tx;
+        for count in [8, 48] {
+            let paths: Vec<_> = (0..count)
+                .map(|n| format!("/library/metadata/{n}/thumb/1728883800"))
+                .collect();
+            let mut timings = Vec::new();
+            for batch in 0..105 {
+                let start = std::time::Instant::now();
+                for _ in 0..200 {
+                    art.tick(&ctx, false);
+                    for path in &paths {
+                        std::hint::black_box(art.get(Some(&server), path, false));
+                    }
+                }
+                if batch >= 5 {
+                    timings.push(start.elapsed().as_nanos() / 200);
+                }
+            }
+            timings.sort_unstable();
+            println!(
+                "{count} posters, ns per pass (p50/p95/p99) = {}/{}/{}",
+                timings[49], timings[94], timings[98]
+            );
+        }
+    }
+
     #[test]
     fn discover_posters_are_public_images_only() {
         let poster = "https://metadata-static.plex.tv/a/gracenote/abc123.jpg";
