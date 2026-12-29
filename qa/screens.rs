@@ -111,6 +111,57 @@ fn visible(labels: &[(String, Rect)], text: &str) -> Rect {
 }
 
 #[test]
+#[ignore = "Headless benchmark: run alone in release mode"]
+fn bench_season_layout() {
+    let ctx = Context::default();
+    let mut app = sample(&ctx);
+    app.view = View::new("season", "Rivages — Saison 2").with_id("12");
+    for count in [24, 480, 2400] {
+        let mut base = season()["items"][0].take();
+        base["watched"] = false.into();
+        let items = (1..=count)
+            .map(|i| {
+                let mut item = base.clone();
+                item["id"] = i.to_string().into();
+                item["episode"] = i.into();
+                item["watched"] = (i < count).into();
+                item["offset"] = if i == count { 9000.into() } else { 0.into() };
+                item
+            })
+            .collect::<Vec<_>>();
+        let mut page = json!({"total":count});
+        page["items"] = Value::Array(items);
+        app.data = Arc::new(page);
+        let run = |app: &mut Luma| {
+            let input = RawInput {
+                screen_rect: Some(area(0., 0., 1280., 810.)),
+                ..Default::default()
+            };
+            std::hint::black_box(ctx.run(input, |ctx| {
+                CentralPanel::default()
+                    .frame(Frame::NONE.fill(BG))
+                    .show(ctx, |ui| app.catalog(ui, ui.max_rect()));
+            }));
+        };
+        for _ in 0..50 {
+            run(&mut app);
+        }
+        let mut samples = (0..1000)
+            .map(|_| {
+                let start = Instant::now();
+                run(&mut app);
+                start.elapsed()
+            })
+            .collect::<Vec<_>>();
+        samples.sort_unstable();
+        println!(
+            "season {count}: p50={:?} p95={:?} p99={:?} max={:?}",
+            samples[499], samples[949], samples[989], samples[999]
+        );
+    }
+}
+
+#[test]
 fn actual_egui_navigation() {
     let ctx = Context::default();
     let mut app = sample(&ctx);

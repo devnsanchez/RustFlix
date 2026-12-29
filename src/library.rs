@@ -139,18 +139,20 @@ fn record_id(v: &Value) -> Option<u64> {
     checked(id).ok()?.parse().ok()
 }
 
-fn relative_id(rating_key: &Value, key: &Value) -> Option<String> {
+fn relative_number(rating_key: &Value, key: &Value) -> Option<u64> {
     // Some hubs supply a metadata path instead of a numeric parentRatingKey.
     // Only the identifier can leave this function, never the path or its query.
-    number(rating_key)
-        .or_else(|| {
-            let path = path_only(key).strip_prefix("/library/metadata/")?;
-            checked(path.strip_suffix("/children").unwrap_or(path))
-                .ok()?
-                .parse()
-                .ok()
-        })
-        .map(|n| n.to_string())
+    number(rating_key).or_else(|| {
+        let path = path_only(key).strip_prefix("/library/metadata/")?;
+        checked(path.strip_suffix("/children").unwrap_or(path))
+            .ok()?
+            .parse()
+            .ok()
+    })
+}
+
+fn relative_id(rating_key: &Value, key: &Value) -> Option<String> {
+    relative_number(rating_key, key).map(|id| id.to_string())
 }
 
 fn supported(v: &Value) -> bool {
@@ -371,12 +373,12 @@ fn recent_movies(s: &Server, start: u32) -> Result<Value, String> {
 // An episode's release date and its parent show's creation date are unrelated
 // to the last import. Read episodes in import order and keep the first one for
 // each Plex show ID. A title alone would merge remakes and distinct libraries.
-fn show_key(v: &Value) -> Option<String> {
+fn show_key(v: &Value) -> Option<u64> {
     match text(&v["type"]) {
-        "episode" => relative_id(&v["grandparentRatingKey"], &v["grandparentKey"]),
+        "episode" => relative_number(&v["grandparentRatingKey"], &v["grandparentKey"]),
         // Plex's legacy "Recently Added TV" hub may collapse whole seasons.
-        "season" => relative_id(&v["parentRatingKey"], &v["parentKey"]),
-        "show" => record_id(v).map(|id| id.to_string()),
+        "season" => relative_number(&v["parentRatingKey"], &v["parentKey"]),
+        "show" => record_id(v),
         _ => None,
     }
 }
@@ -415,7 +417,12 @@ fn show_card(v: &Value, id: &str) -> Value {
 const EPISODE_BATCH: u32 = 256;
 const EPISODE_FIELDS: &str = "type,ratingKey,addedAt,grandparentRatingKey,grandparentKey,grandparentTitle,grandparentThumb,grandparentArt,grandparentYear";
 
-fn recent_shows(s: &Server, start: u32, preview: bool) -> Result<Value, String> {
+fn recent_shows(
+    s: &Server,
+    start: u32,
+    preview: bool,
+    current: &dyn Fn() -> bool,
+) -> Result<Value, String> {
     let limit = if preview { 8 } else { PAGE_SIZE as usize };
     let max_batches = if preview { 2 } else { 128 };
     let mut items = Vec::new();
@@ -424,6 +431,9 @@ fn recent_shows(s: &Server, start: u32, preview: bool) -> Result<Value, String> 
     let mut previous = None;
     let mut legacy = false;
     for batch in 0..max_batches {
+        if !current() {
+            return Err("Navigation annulée.".into());
+        }
         let hub = || {
             s.get(
                 "/hubs/home/recentlyAdded",
@@ -447,7 +457,7 @@ fn recent_shows(s: &Server, start: u32, preview: bool) -> Result<Value, String> 
                 EPISODE_BATCH,
             )
             .or_else(|error| {
-                if batch != 0 {
+                if batch != 0 || !current() {
                     return Err(error);
                 }
                 legacy = true;
@@ -470,11 +480,8 @@ fn recent_shows(s: &Server, start: u32, preview: bool) -> Result<Value, String> 
         previous = bounds;
         for v in entries {
             let Some(id) = show_key(v) else { continue };
-            if !seen.insert(id.clone()) {
-                continue;
-            }
-            if seen.len() > start as usize && items.len() < limit {
-                items.push(show_card(v, &id));
+            if seen.insert(id) && seen.len() > start as usize && items.len() < limit {
+                items.push(show_card(v, &id.to_string()));
             }
         }
         // Replay only the ID prefix when paging. A raw offset would let an
@@ -522,19 +529,45 @@ fn paged(root: &Value, start: u32) -> Value {
 
 // A season is one scrollable list. Keep the network requests paginated and
 // discard raw metadata (including media/part arrays) after each response.
-fn season(s: &Server, id: &str) -> Result<Value, String> {
-    const INCOMPLETE: &str = "Plex n’a pas renvoyé la saison complète. Réessayez dans un instant.";
+fn season(s: &Server, id: &str, current: &dyn Fn() -> bool) -> Result<Value, String> {
     let path = format!("/library/metadata/{}/children", checked(id)?);
+    season_pages(id, |start, size| {
+        if !current() {
+            return Err("Navigation annulée.".into());
+        }
+        s.get(&path, &[], start, size)
+    })
+}
+
+fn season_pages(
+    id: &str,
+    mut fetch: impl FnMut(u32, u32) -> Result<Value, String>,
+) -> Result<Value, String> {
+    const INCOMPLETE: &str = "Plex n’a pas renvoyé la saison complète. Réessayez dans un instant.";
     let mut episodes = Vec::new();
     let mut seen = HashSet::new();
     let mut start = 0;
+    let mut total = None;
+    let mut size = PAGE_SIZE;
+    let mut max_size = PAGE_SIZE * 4;
     // Bound a broken server that advertises a different, endless page each time.
     const MAX_PAGES: usize = 256;
+    const MAX_ROWS: u32 = PAGE_SIZE * MAX_PAGES as u32;
     for batch in 1..=MAX_PAGES {
-        let body = s.get(&path, &[], start, PAGE_SIZE)?;
+        let body = match fetch(start, size) {
+            // A large response may exceed the JSON budget. Keep the same offset
+            // and use regular pages for the rest. Never retry an access error.
+            Err(error) if size > PAGE_SIZE && error == crate::server::INVALID_JSON => {
+                max_size = PAGE_SIZE;
+                size = PAGE_SIZE;
+                fetch(start, size)?
+            }
+            response => response?,
+        };
         let root = container(&body)?;
         let count = records(root).count() as u32;
-        let total = number(&root["totalSize"]);
+        // Some servers only report the total on the first page.
+        total = number(&root["totalSize"]).or(total);
         if count == 0 {
             if total.is_some_and(|size| u64::from(start) < size) {
                 return Err(INCOMPLETE.into());
@@ -583,9 +616,18 @@ fn season(s: &Server, id: &str) -> Result<Value, String> {
         if !more {
             break;
         }
-        if batch == MAX_PAGES || (batch > 1 && seen.len() == before) {
+        if batch == MAX_PAGES || start >= MAX_ROWS || (batch > 1 && seen.len() == before) {
             // A partial season must not cause the queue to jump to a later season.
             return Err(INCOMPLETE.into());
+        }
+        // Increase the batch only for a server that honours pagination.
+        // A smaller reply may be a server-side cap. Always follow the raw count.
+        if count != size || offset.is_none() {
+            max_size = PAGE_SIZE;
+        }
+        if let Some(total) = total {
+            let remaining = total.saturating_sub(u64::from(start));
+            size = remaining.clamp(u64::from(PAGE_SIZE), u64::from(max_size)) as u32;
         }
     }
     episodes.sort_by_key(|e| number(&e["episode"]).unwrap_or(u64::MAX));
@@ -605,12 +647,23 @@ fn section_query(term: &str) -> Result<&'static [(&'static str, &'static str)], 
 }
 
 pub fn page(s: &Server, mode: &str, id: &str, term: &str, start: u32) -> Result<Value, String> {
+    page_while(s, mode, id, term, start, &|| true)
+}
+
+pub(crate) fn page_while(
+    s: &Server,
+    mode: &str,
+    id: &str,
+    term: &str,
+    start: u32,
+    current: &dyn Fn() -> bool,
+) -> Result<Value, String> {
     let path = match mode {
         "recent" | "recent-movies" => return recent_movies(s, start),
         "recent-shows" | "recent-shows-preview" => {
-            return recent_shows(s, start, mode == "recent-shows-preview");
+            return recent_shows(s, start, mode == "recent-shows-preview", current);
         }
-        "season" => return season(s, id),
+        "season" => return season(s, id, current),
         "resume" => {
             let body = s
                 .get("/hubs/continueWatching", &[("count", "48")], 0, 0)
@@ -936,6 +989,82 @@ mod tests {
             assert_eq!(data["items"][0], entry);
         }
         upstream.join().unwrap();
+    }
+
+    fn season_batch(start: u32, count: u32, total: Option<u32>) -> Value {
+        let items = (start..start + count)
+            .map(|i| json!({"type":"episode","ratingKey":i+1,"index":i+1}))
+            .collect();
+        let mut body = json!({"MediaContainer":{"offset":start, "totalSize":total}});
+        body["MediaContainer"]["Metadata"] = Value::Array(items);
+        body
+    }
+
+    #[test]
+    fn navigating_away_stops_multi_page_requests_after_the_current_batch() {
+        let season = season_batch(0, PAGE_SIZE, Some(1_000))["MediaContainer"].take();
+        let recent = json!({"offset":0,"totalSize":512,"Metadata":[episode_in_show(401,40,100)]});
+        for (mode, path, body) in [
+            ("season", "/library/metadata/11/children", season),
+            ("recent-shows", RECENT_TV, recent),
+        ] {
+            let (server, upstream) = mock([(path, body)]);
+            let active = std::cell::Cell::new(true);
+            let result = page_while(&server, mode, "11", "", 0, &|| active.replace(false));
+            assert_eq!(result.unwrap_err(), "Navigation annulée.");
+            upstream.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn season_round_trips() {
+        for (total, expected) in [(24u32, 1), (96, 2), (240, 2), (1_000, 6)] {
+            let mut requests = Vec::new();
+            let result = season_pages("11", |start, size| {
+                requests.push((start, size));
+                Ok(season_batch(start, size.min(total - start), Some(total)))
+            })
+            .unwrap();
+            assert_eq!(requests.len(), expected, "{requests:?}");
+            assert_eq!(result["total"], total);
+            for (i, episode) in rows(&result["items"]).iter().enumerate() {
+                assert_eq!(episode["episode"], i + 1);
+            }
+        }
+    }
+
+    #[test]
+    fn season_round_trips_respect_caps_and_retry_only_oversized_json() {
+        for oversized in [false, true] {
+            let mut requests = Vec::new();
+            let result = season_pages("11", |start, size| {
+                requests.push((start, size));
+                if size > PAGE_SIZE && oversized {
+                    return Err(crate::server::INVALID_JSON.into());
+                }
+                let count = PAGE_SIZE.min(150 - start);
+                Ok(season_batch(start, count, (start == 0).then_some(150)))
+            })
+            .unwrap();
+            assert_eq!(result["total"], 150);
+            assert_eq!(result["items"][149]["episode"], 150);
+            let mut expected = vec![(0, 48), (48, 102), (96, 48), (144, 48)];
+            if oversized {
+                expected.insert(2, (48, 48));
+            }
+            assert_eq!(requests, expected);
+        }
+
+        let mut requests = 0;
+        let result = season_pages("11", |start, size| {
+            requests += 1;
+            if start == 0 {
+                return Ok(season_batch(0, size, Some(240)));
+            }
+            Err("Accès refusé".into())
+        });
+        assert_eq!(result.unwrap_err(), "Accès refusé");
+        assert_eq!(requests, 2);
     }
 
     #[test]

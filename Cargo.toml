@@ -1,6 +1,6 @@
 [package]
 name = "luma-plex"
-version = "0.5.5"
+version = "0.5.6"
 edition = "2024"
 description = "RustFlix, client Windows natif pour Plex"
 publish = false
@@ -13,6 +13,7 @@ path = "src/main.rs"
 raw-window-handle = "0.6.2"
 keyring = { version = "3.6.3", features = ["windows-native"] }
 libloading = "0.9"
+mio = { version = "1", default-features = false, features = ["net", "os-poll"] }
 native-tls = "0.2"
 eframe = { version = "=0.31.1", default-features = false, features = ["default_fonts", "glow"] }
 image = { version = "0.25", default-features = false, features = ["png","jpeg","webp","ico"] }

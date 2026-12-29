@@ -1,13 +1,14 @@
 //! One short-lived loopback URL per playback. Only Rust talks to Plex.
-use crate::{library::valid_part_path, server::Server};
+use crate::{
+    library::valid_part_path,
+    relay::{Listener, Signal},
+    server::Server,
+};
 use reqwest::{Method, StatusCode, header};
 use std::{
     io::{self, Read, Write},
-    net::{Ipv4Addr, Shutdown, TcpListener, TcpStream},
-    sync::{
-        Arc, Weak,
-        atomic::{AtomicBool, Ordering},
-    },
+    net::{Shutdown, TcpStream},
+    sync::{Arc, Weak},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -15,7 +16,7 @@ use uuid::Uuid;
 
 pub struct Stream {
     url: String,
-    stop: Arc<AtomicBool>,
+    stop: Arc<Signal>,
     listener: Option<JoinHandle<()>>,
 }
 
@@ -32,9 +33,7 @@ impl Stream {
             return Err("Le chemin du fichier Plex est invalide.".into());
         }
         let failed = |_| "Impossible de démarrer le relais de lecture local.".to_owned();
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(failed)?;
-        listener.set_nonblocking(true).map_err(failed)?;
-        let host = listener.local_addr().map_err(failed)?.to_string();
+        let (listener, host, stop) = Listener::bind().map_err(failed)?;
         let route = format!("/{}", Uuid::new_v4());
         let url = format!("http://{host}{route}");
         let relay = Arc::new(Relay {
@@ -43,11 +42,9 @@ impl Stream {
             host,
             route,
         });
-        let stop = Arc::new(AtomicBool::new(false));
-        let signal = Arc::clone(&stop);
         let worker = thread::Builder::new()
             .name("lecture-locale".into())
-            .spawn(move || relay.listen(listener, &signal))
+            .spawn(move || relay.listen(listener))
             .map_err(failed)?;
         Ok(Self {
             url,
@@ -63,48 +60,43 @@ impl Stream {
 
 impl Drop for Stream {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
+        self.stop.stop();
         if let Some(worker) = self.listener.take() {
-            worker.thread().unpark();
             let _ = worker.join();
         }
     }
 }
 
 impl Relay {
-    fn listen(self: Arc<Self>, listener: TcpListener, stop: &AtomicBool) {
+    fn listen(self: Arc<Self>, mut listener: Listener) {
         // The listener owns each socket, so stopping playback releases it even
         // if the worker is waiting for the next chunk from a slow server.
         let mut clients: Vec<Arc<TcpStream>> = Vec::new();
-        while !stop.load(Ordering::Acquire) {
-            clients.retain(|peer| Arc::weak_count(peer) > 0);
-            match listener.accept() {
-                Ok((socket, _)) => {
-                    // A seek can start a new connection before the previous one ends.
-                    if clients.len() >= 8 || socket.set_nonblocking(false).is_err() {
-                        continue;
-                    }
-                    let socket = Arc::new(socket);
-                    let peer = Arc::downgrade(&socket);
-                    clients.push(socket);
-                    let relay = Arc::clone(&self);
-                    let _ = thread::Builder::new()
-                        .name("flux-plex".into())
-                        .spawn(move || {
-                            // Disconnects are normal when seeking or closing the player.
-                            if relay.serve(&peer).is_ok()
-                                && let Some(socket) = peer.upgrade()
-                            {
-                                finish(&socket);
-                            }
-                        });
-                }
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    thread::park_timeout(Duration::from_millis(15));
-                }
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(_) => break,
+        while let Ok(Some(socket)) =
+            listener.accept(|| clients.retain(|peer| Arc::weak_count(peer) > 0))
+        {
+            // A seek can start a new connection before the previous one ends.
+            if clients.len() >= 8 {
+                continue;
             }
+            let socket = Arc::new(socket);
+            let peer = Arc::downgrade(&socket);
+            clients.push(socket);
+            let relay = Arc::clone(&self);
+            let signal = listener.signal();
+            let _ = thread::Builder::new()
+                .name("flux-plex".into())
+                .spawn(move || {
+                    // Disconnects are normal when seeking or closing the player.
+                    if relay.serve(&peer).is_ok()
+                        && let Some(socket) = peer.upgrade()
+                    {
+                        finish(&socket);
+                    }
+                    // Release the socket even if no further requests arrive.
+                    drop(peer);
+                    signal.wake();
+                });
         }
         // Interrupt writes even if the player is paused with a full input buffer.
         // In-flight Plex reads are bounded separately by the blocking client's timeout.
@@ -266,6 +258,7 @@ mod tests {
     use super::*;
     use reqwest::blocking::Client;
     use std::io::{BufRead, BufReader};
+    use std::net::{Ipv4Addr, TcpListener};
     use std::sync::mpsc;
 
     const PART: &str = "/library/parts/42/123/file.mkv";
@@ -297,6 +290,53 @@ mod tests {
             request.to_ascii_lowercase()
         });
         (stream, worker)
+    }
+
+    #[test]
+    #[ignore = "Loopback benchmark: run alone in release mode"]
+    fn bench_relay_range() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let stream = Stream::open(Server::local(&base, "fictional"), PART.into()).unwrap();
+        let worker = thread::spawn(move || {
+            for _ in 0..110 {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket.set_read_timeout(Some(WAIT)).unwrap();
+                let headers = read_headers(&mut BufReader::new(&socket));
+                assert!(headers.to_ascii_lowercase().contains("range: bytes=3-5"));
+                socket
+                    .write_all(
+                        concat!(
+                            "HTTP/1.1 206 Partial Content\r\nConnection: close\r\n",
+                            "Content-Range: bytes 3-5/6\r\nContent-Length: 3\r\n\r\ndef"
+                        )
+                        .as_bytes(),
+                    )
+                    .unwrap();
+                finish(&socket);
+            }
+        });
+        let client = client();
+        let mut samples = Vec::new();
+        for i in 0..110 {
+            let start = Instant::now();
+            let reply = client
+                .get(stream.url())
+                .header("range", "bytes=3-5")
+                .send()
+                .unwrap();
+            assert_eq!(reply.status(), 206);
+            assert_eq!(reply.bytes().unwrap(), "def");
+            if i >= 10 {
+                samples.push(start.elapsed());
+            }
+        }
+        worker.join().unwrap();
+        samples.sort_unstable();
+        println!(
+            "range p50={:?} p95={:?} p99={:?} max={:?}",
+            samples[49], samples[94], samples[98], samples[99]
+        );
     }
 
     #[test]

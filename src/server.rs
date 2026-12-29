@@ -58,9 +58,11 @@ pub fn read_json(req: RequestBuilder) -> Result<Value, String> {
     parse_json(reply)
 }
 
+pub(crate) const INVALID_JSON: &str = "Réponse Plex illisible ou trop volumineuse.";
+
 pub(crate) fn parse_json(reply: Response) -> Result<Value, String> {
     serde_json::from_reader(std::io::BufReader::new(reply.take(16 * 1024 * 1024)))
-        .map_err(|_| "Réponse Plex illisible ou trop volumineuse.".into())
+        .map_err(|_| INVALID_JSON.into())
 }
 
 #[derive(Clone, Deserialize)]

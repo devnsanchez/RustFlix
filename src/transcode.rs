@@ -2,15 +2,16 @@
 //! Seek at startup on the server. Player timestamps start at zero, so the
 //! caller adds the original offset when reporting the playback timeline.
 use crate::{
+    relay::{Listener, Signal},
     server::{self, Server},
     stream::{finish, parse, reject},
 };
 use reqwest::{Method, StatusCode, blocking::RequestBuilder};
 use std::{
     io::{self, Read, Write},
-    net::{Ipv4Addr, Shutdown, TcpListener, TcpStream},
+    net::{Shutdown, TcpStream},
     sync::{Arc, Mutex, Weak},
-    thread::{self, JoinHandle},
+    thread,
     time::Duration,
 };
 use uuid::Uuid;
@@ -118,7 +119,7 @@ pub struct Transcode {
     session: Session,
     url: String,
     local: Arc<Mutex<Local>>,
-    worker: JoinHandle<()>,
+    stop: Arc<Signal>,
 }
 
 pub fn open(server: Server, id: &str, bitrate: u32, offset: u64) -> Result<Transcode, String> {
@@ -150,9 +151,7 @@ pub fn open_live(server: Server, uuid: &str) -> Result<Transcode, String> {
 }
 
 fn begin(server: Server, source: Source) -> Result<Transcode, String> {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|_| LOCAL_ERROR)?;
-    listener.set_nonblocking(true).map_err(|_| LOCAL_ERROR)?;
-    let host = listener.local_addr().map_err(|_| LOCAL_ERROR)?.to_string();
+    let (listener, host, stop) = Listener::bind().map_err(|_| LOCAL_ERROR)?;
     let route = format!("/{}.mkv", Uuid::new_v4());
     let url = format!("http://{host}{route}");
     let session = Session {
@@ -171,7 +170,7 @@ fn begin(server: Server, source: Source) -> Result<Transcode, String> {
     }
     let local = Arc::new(Mutex::new(Local::default()));
     let state = Arc::clone(&local);
-    let worker = thread::Builder::new()
+    thread::Builder::new()
         .name("conversion-plex".into())
         .spawn(move || {
             let _ = serve(
@@ -187,7 +186,7 @@ fn begin(server: Server, source: Source) -> Result<Transcode, String> {
         session,
         url,
         local,
-        worker,
+        stop,
     })
 }
 
@@ -209,31 +208,18 @@ impl Drop for Transcode {
         }
         // Do not block on a stalled upstream read. Dropping session sends stop,
         // and the worker cannot obtain the local socket again.
-        self.worker.thread().unpark();
+        self.stop.stop();
     }
 }
 
 fn serve(
-    listener: TcpListener,
+    mut listener: Listener,
     host: &str,
     route: &str,
     local: &Mutex<Local>,
     response: impl Read,
 ) -> io::Result<()> {
-    loop {
-        if local.lock().unwrap_or_else(|e| e.into_inner()).stopped {
-            return Ok(());
-        }
-        let (socket, _) = match listener.accept() {
-            Ok(client) => client,
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                thread::park_timeout(Duration::from_millis(15));
-                continue;
-            }
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e),
-        };
-        socket.set_nonblocking(false)?;
+    while let Some(socket) = listener.accept(|| {})? {
         let socket = Arc::new(socket);
         {
             let mut state = local.lock().unwrap_or_else(|e| e.into_inner());
@@ -274,6 +260,7 @@ fn serve(
         }
         local.lock().unwrap_or_else(|e| e.into_inner()).socket = None;
     }
+    Ok(())
 }
 
 fn forward(peer: &Weak<TcpStream>, mut response: impl Read) -> io::Result<()> {
@@ -299,7 +286,9 @@ mod tests {
     use std::{
         collections::HashMap,
         io::{BufRead, BufReader},
+        net::{Ipv4Addr, TcpListener},
         sync::mpsc,
+        thread::JoinHandle,
         time::Instant,
     };
     use url::Url;

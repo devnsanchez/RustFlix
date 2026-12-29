@@ -13,6 +13,7 @@ mod offline;
 mod playback;
 mod player;
 mod queue;
+mod relay;
 #[cfg(test)]
 #[path = "../qa/requests.rs"]
 mod requests;

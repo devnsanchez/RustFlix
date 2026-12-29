@@ -1,24 +1,23 @@
 //! Range-capable loopback endpoint for a single already-open local copy.
 use super::open_file;
-use crate::stream::{finish, parse, reject};
+use crate::{
+    relay::{Listener, Signal},
+    stream::{finish, parse, reject},
+};
 use reqwest::{Method, StatusCode};
 use std::{
     fs::File,
     io::{self, Read, Seek, SeekFrom, Write},
-    net::{Ipv4Addr, Shutdown, TcpListener, TcpStream},
+    net::{Shutdown, TcpStream},
     path::Path,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Mutex},
     thread::{self, JoinHandle},
-    time::Duration,
 };
 use uuid::Uuid;
 
 pub struct LocalStream {
     url: String,
-    stop: Arc<AtomicBool>,
+    stop: Arc<Signal>,
     worker: Option<JoinHandle<()>>,
 }
 struct Source {
@@ -33,9 +32,7 @@ impl LocalStream {
         let file = open_file(root, id)?;
         let len = file.metadata().map_err(|_| super::INVALID)?.len();
         let err = |_| "Impossible d’ouvrir la lecture hors connexion.".to_owned();
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(err)?;
-        listener.set_nonblocking(true).map_err(err)?;
-        let host = listener.local_addr().map_err(err)?.to_string();
+        let (listener, host, stop) = Listener::bind().map_err(err)?;
         let route = format!("/{}", Uuid::new_v4());
         let url = format!("http://{host}{route}");
         let source = Arc::new(Source {
@@ -44,13 +41,9 @@ impl LocalStream {
             file: Mutex::new(file),
             len,
         });
-        let stop = Arc::new(AtomicBool::new(false));
-        let signal = stop.clone();
         let worker = thread::Builder::new()
             .name("Média local".into())
-            .spawn(move || {
-                source.listen(listener, &signal);
-            })
+            .spawn(move || source.listen(listener))
             .map_err(err)?;
         Ok(Self {
             url,
@@ -64,43 +57,33 @@ impl LocalStream {
 }
 impl Drop for LocalStream {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
+        self.stop.stop();
         if let Some(worker) = self.worker.take() {
-            worker.thread().unpark();
             let _ = worker.join();
         }
     }
 }
 impl Source {
-    fn listen(self: Arc<Self>, listener: TcpListener, stop: &AtomicBool) {
+    fn listen(self: Arc<Self>, mut listener: Listener) {
         let mut clients: Vec<(Arc<TcpStream>, JoinHandle<()>)> = Vec::new();
-        while !stop.load(Ordering::Acquire) {
-            match listener.accept() {
-                Ok((socket, _)) => {
-                    clients.retain(|(_, handle)| !handle.is_finished());
-                    if clients.len() >= 8 || socket.set_nonblocking(false).is_err() {
-                        continue;
-                    }
-                    let socket = Arc::new(socket);
-                    let source = self.clone();
-                    let peer = socket.clone();
-                    if let Ok(handle) =
-                        thread::Builder::new()
-                            .name("Lecture locale".into())
-                            .spawn(move || {
-                                if source.serve(&peer).is_ok() {
-                                    finish(&peer);
-                                }
-                            })
-                    {
-                        clients.push((socket, handle));
-                    }
-                }
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    thread::park_timeout(Duration::from_millis(20))
-                }
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(_) => break,
+        while let Ok(Some(socket)) = listener.accept(|| {}) {
+            clients.retain(|(_, handle)| !handle.is_finished());
+            if clients.len() >= 8 {
+                continue;
+            }
+            let socket = Arc::new(socket);
+            let source = self.clone();
+            let peer = socket.clone();
+            if let Ok(handle) =
+                thread::Builder::new()
+                    .name("Lecture locale".into())
+                    .spawn(move || {
+                        if source.serve(&peer).is_ok() {
+                            finish(&peer);
+                        }
+                    })
+            {
+                clients.push((socket, handle));
             }
         }
         // Interrupt readers/writers and release the file before returning to the UI.

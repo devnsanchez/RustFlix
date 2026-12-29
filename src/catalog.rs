@@ -87,6 +87,39 @@ fn resume_index(items: &[Value]) -> Option<usize> {
         .position(|m| value(m, "kind") == "episode" && in_progress(m))
 }
 
+#[derive(Clone, Copy, Default)]
+struct SeasonSummary {
+    resume: Option<usize>,
+    watched: usize,
+    show: Option<usize>,
+    playable: bool,
+}
+
+// Keep indices only. A refresh or Arc::make_mut changes the allocation, even
+// when the same season is reopened or its number of episodes stays identical.
+#[derive(Default)]
+pub(super) struct SeasonCache {
+    page: std::sync::Weak<Value>,
+    summary: SeasonSummary,
+}
+
+impl SeasonCache {
+    fn get(&mut self, data: &Arc<Value>, view: &View) -> SeasonSummary {
+        debug_assert_eq!(view.mode, "season");
+        if self.page.as_ptr() != Arc::as_ptr(data) {
+            let items = rows(&data["items"]);
+            self.summary = SeasonSummary {
+                resume: resume_index(items),
+                watched: items.iter().filter(|m| m["watched"] == true).count(),
+                show: items.iter().position(|m| !value(m, "showId").is_empty()),
+                playable: Queue::offered(view, items),
+            };
+            self.page = Arc::downgrade(data);
+        }
+        self.summary
+    }
+}
+
 fn progress(ui: &Ui, r: Rect, item: &Value) {
     let (offset, duration) = (num(item, "offset"), num(item, "duration"));
     if offset > 0 && offset < duration {
@@ -947,7 +980,8 @@ impl Luma {
             .auto_shrink([false, false])
     }
 
-    fn season_heading(&mut self, ui: &mut Ui, data: &Value, resume: Option<usize>) {
+    fn season_heading(&mut self, ui: &mut Ui, data: &Value, summary: SeasonSummary) {
+        let resume = summary.resume;
         let items = rows(&data["items"]);
         // A temporary transfer/error banner must not shift a scrolled season.
         let compact = ui.available_width() < 790. || ui.ctx().screen_rect().height() < 640.;
@@ -983,8 +1017,7 @@ impl Luma {
             FG,
             1,
         );
-        let watched = items.iter().filter(|m| m["watched"] == true).count();
-        let progress = match watched {
+        let progress = match summary.watched {
             0 if resume.is_some() => "Saison en cours".to_owned(),
             0 => "Saison à découvrir".to_owned(),
             1 => "1 épisode vu".to_owned(),
@@ -1017,7 +1050,8 @@ impl Luma {
                 self.start_queue(Queue::from_season(&self.view, data, item));
             }
         }
-        if let Some(item) = items.iter().find(|m| !value(m, "showId").is_empty()) {
+        if let Some(index) = summary.show {
+            let item = &items[index];
             let show_id = value(item, "showId");
             let show = value(item, "show");
             let b = area(
@@ -1133,13 +1167,16 @@ impl Luma {
         }
     }
 
-    fn grid_ui(&mut self, ui: &mut Ui, data: &Value) {
+    fn grid_ui(&mut self, ui: &mut Ui, data: &Arc<Value>) {
         let items = rows(&data["items"]);
         let season = self.view.mode == "season" && !items.is_empty();
-        let current = if season { resume_index(items) } else { None };
-        if season {
-            self.season_heading(ui, data, current);
-        }
+        let (current, playable) = if season {
+            let summary = self.season_cache.get(data, &self.view);
+            self.season_heading(ui, data, summary);
+            (summary.resume, summary.playable)
+        } else {
+            (None, Queue::offered(&self.view, items))
+        };
         let stacked = season && ui.available_width() < 780.;
         let height = if stacked { 109. } else { 69. };
         let (top, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
@@ -1150,7 +1187,7 @@ impl Luma {
             header.max.x = toggle.left() - 12.;
             self.watchlist_button(ui, toggle);
         }
-        if Queue::offered(&self.view, items) {
+        if playable {
             header.max.x -= 214.;
             if items.len() > 1 {
                 header.max.x -= 166.;
@@ -1604,6 +1641,30 @@ mod tests {
     }
 
     #[test]
+    fn season_summary_tracks_replacements_and_in_place_edits() {
+        let mut cache = SeasonCache::default();
+        let view = View::new("season", "Saison 1");
+        let mut page = Arc::new(json!({"items":[
+            {"kind":"episode", "offset":500, "duration":1000, "showId":"1"},
+            {"kind":"episode", "watched":true}
+        ]}));
+        let first = cache.get(&page, &view);
+        assert_eq!(
+            (first.resume, first.watched, first.show),
+            (Some(0), 1, Some(0))
+        );
+        assert!(first.playable);
+        Arc::make_mut(&mut page)["items"][0]["offset"] = 0.into();
+        assert_eq!(cache.get(&page, &view).resume, None);
+        let next = Arc::new(json!({"items":[{"kind":"season"},{"kind":"episode"}]}));
+        drop(page);
+        assert!(cache.page.upgrade().is_none());
+        let refreshed = cache.get(&next, &view);
+        assert_eq!((refreshed.watched, refreshed.show), (0, None));
+        assert!(!refreshed.playable);
+    }
+
+    #[test]
     fn season_layout_keeps_all_actions_and_one_scrollable_list() {
         let ctx = Context::default();
         let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
@@ -1612,7 +1673,7 @@ mod tests {
         app.view = View::new("season", "Un titre très long ".repeat(12)).with_id("5");
         let episode = json!({"kind":"episode", "id":"45", "showId":"1", "seasonId":"5",
             "title":"Le lac", "duration":60000, "offset":15000});
-        let data = json!({"items":vec![episode; 100]});
+        let data = Arc::new(json!({"items":vec![episode; 100]}));
         for width in [436., 626., 800., 1200.] {
             let input = RawInput {
                 screen_rect: Some(area(0., 0., width, 640.)),

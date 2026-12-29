@@ -373,9 +373,16 @@ impl Drop for Lease {
             .remove(&self.0);
     }
 }
+
+const PENDING_BLOCKS: usize = 2;
+// At most one block in the reader, two queued and one in the writer.
+const BLOCKS: usize = PENDING_BLOCKS + 2;
+const BLOCK_SIZE: usize = 64 * 1024;
+type Block = Box<[u8]>;
+
 enum Event {
     Size(u64),
-    Bytes(Vec<u8>),
+    Bytes(Block, usize),
     Done,
 }
 type Packet = Result<Event, String>;
@@ -385,6 +392,7 @@ fn source(
     id: &str,
     version: Option<usize>,
     tx: &mpsc::SyncSender<Packet>,
+    returned: mpsc::Receiver<Block>,
 ) -> Result<(), String> {
     let path = if let Some(index) = version {
         let plan = crate::media::plan(server, id, Some(index))?;
@@ -400,7 +408,7 @@ fn source(
     }
     // Sending this marker detects cancellation during the metadata request.
     tx.send(Ok(Event::Size(0))).map_err(|_| CANCELLED)?;
-    let mut reply = server::checked(
+    let reply = server::checked(
         server
             .request(Method::GET, &path)?
             .query(&[("download", "1")])
@@ -446,18 +454,28 @@ fn source(
         None => return Err("Plex n’a pas précisé la taille du fichier.".into()),
     };
     tx.send(Ok(Event::Size(total))).map_err(|_| CANCELLED)?;
-    let mut buffer = [0; 65536];
-    loop {
+    send_body(reply, tx, returned)
+}
+
+fn send_body(
+    mut reply: impl Read,
+    tx: &mpsc::SyncSender<Packet>,
+    returned: mpsc::Receiver<Block>,
+) -> Result<(), String> {
+    // Allocate on demand, then reuse the same storage for the rest of the file.
+    // Closing the return channel also wakes a reader waiting for a free block.
+    let fresh = (0..BLOCKS).map(|_| vec![0; BLOCK_SIZE].into_boxed_slice());
+    for mut buffer in fresh.chain(returned) {
         let n = reply
             .read(&mut buffer)
             .map_err(|_| "Connexion interrompue pendant le téléchargement.")?;
         if n == 0 {
-            break;
+            return Ok(());
         }
-        tx.send(Ok(Event::Bytes(buffer[..n].to_vec())))
+        tx.send(Ok(Event::Bytes(buffer, n)))
             .map_err(|_| CANCELLED)?;
     }
-    Ok(())
+    Err(CANCELLED.into())
 }
 
 pub fn download(
@@ -502,12 +520,13 @@ pub fn download(
 
     // A stalled reader has no file handles. Its next send fails as soon as
     // the network responds, even if a retry has reset the shared cancel flag.
-    let (tx, rx) = mpsc::sync_channel::<Packet>(2);
+    let (tx, rx) = mpsc::sync_channel::<Packet>(PENDING_BLOCKS);
+    let (recycle, returned) = mpsc::sync_channel(BLOCKS);
     let (server, id) = (server.clone(), rec.id.clone());
     thread::Builder::new()
         .name("Téléchargement Plex".into())
         .spawn(move || {
-            let result = source(&server, &id, version, &tx);
+            let result = source(&server, &id, version, &tx, returned);
             let _ = tx.send(result.map(|_| Event::Done));
         })
         .map_err(|_| "Impossible de démarrer le téléchargement.")?;
@@ -527,9 +546,11 @@ pub fn download(
                 total = n;
                 progress(0, total);
             }
-            Event::Bytes(bytes) => {
-                file.write_all(&bytes).map_err(|_| STORAGE)?;
-                rec.bytes += bytes.len() as u64;
+            Event::Bytes(buffer, n) => {
+                file.write_all(&buffer[..n]).map_err(|_| STORAGE)?;
+                rec.bytes += n as u64;
+                // All blocks fit, even if the reader is stalled or already at EOF.
+                let _ = recycle.send(buffer);
                 if last.elapsed() >= Duration::from_millis(200) {
                     progress(rec.bytes, total);
                     last = Instant::now();
@@ -567,6 +588,50 @@ mod tests {
 
     const WAIT: Duration = Duration::from_secs(5);
     static NETWORK_TEST: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn download_reuses_a_bounded_set_of_blocks() {
+        let body: Vec<_> = (0..BLOCKS * 3 * BLOCK_SIZE + 37)
+            .map(|i| (i % 251) as u8)
+            .collect();
+        let (tx, rx) = mpsc::sync_channel(PENDING_BLOCKS);
+        let (recycle, returned) = mpsc::sync_channel(BLOCKS);
+        thread::scope(|scope| {
+            let input = body.as_slice();
+            let reader = scope.spawn(move || send_body(input, &tx, returned));
+            let mut addresses = HashSet::new();
+            let mut pos = 0;
+            for packet in rx {
+                let Event::Bytes(block, n) = packet.unwrap() else {
+                    panic!("Expected media bytes");
+                };
+                addresses.insert(block.as_ptr());
+                assert_eq!(&block[..n], &body[pos..pos + n]);
+                pos += n;
+                let _ = recycle.send(block);
+            }
+            reader.join().unwrap().unwrap();
+            assert_eq!(pos, body.len());
+            assert_eq!(addresses.len(), BLOCKS);
+        });
+    }
+
+    #[test]
+    fn cancellation_wakes_reader_with_no_free_blocks() {
+        let (tx, rx) = mpsc::sync_channel(PENDING_BLOCKS);
+        let (recycle, returned) = mpsc::sync_channel(BLOCKS);
+        let (done, result) = mpsc::channel();
+        let reader = thread::spawn(move || {
+            let _ = done.send(send_body(std::io::repeat(1), &tx, returned));
+        });
+        for _ in 0..BLOCKS {
+            assert!(matches!(rx.recv_timeout(WAIT), Ok(Ok(Event::Bytes(..)))));
+        }
+        drop(recycle);
+        assert_eq!(result.recv_timeout(WAIT).unwrap().unwrap_err(), CANCELLED);
+        reader.join().unwrap();
+    }
+
     struct Folder(PathBuf);
     impl Folder {
         fn new() -> Self {

@@ -78,9 +78,17 @@ struct Entry {
     last: u64,
     cost: usize,
 }
+
+// Keep the two resolutions separate so lookups can borrow the path as &str.
+// Both still share one LRU order and one texture budget.
+#[derive(Default)]
+struct ArtworkCache {
+    cache: HashMap<String, Entry>,
+    pending: HashSet<String>,
+}
+
 pub struct Art {
-    cache: HashMap<Key, Entry>,
-    pending: HashSet<Key>,
+    sizes: [ArtworkCache; 2],
     serial: Arc<AtomicU64>,
     seq: u64,
     used: usize,
@@ -113,11 +121,13 @@ fn decode_bounded(bytes: &[u8], (w, h): Bounds) -> Option<ColorImage> {
     if data.width() > w || data.height() > h {
         data = data.thumbnail(w, h)
     }
-    let img = data.into_rgba8();
-    Some(ColorImage::from_rgba_unmultiplied(
-        [img.width() as usize, img.height() as usize],
-        img.as_raw(),
-    ))
+    let size = [data.width() as usize, data.height() as usize];
+    Some(match data {
+        // Most JPEGs are already RGB. Write straight into egui's pixels
+        // instead of allocating and filling an intermediate RGBA image.
+        image::DynamicImage::ImageRgb8(rgb) => ColorImage::from_rgb(size, rgb.as_raw()),
+        other => ColorImage::from_rgba_unmultiplied(size, other.into_rgba8().as_raw()),
+    })
 }
 
 impl Art {
@@ -154,8 +164,7 @@ impl Art {
             });
         }
         Self {
-            cache: HashMap::new(),
-            pending: HashSet::new(),
+            sizes: Default::default(),
             serial,
             seq: 0,
             used: 0,
@@ -166,13 +175,17 @@ impl Art {
     }
     pub fn reset(&mut self, clear: bool) {
         self.serial.fetch_add(1, Ordering::AcqRel);
-        self.pending.clear();
         if clear {
             self.used = 0;
-            self.cache.clear();
-        } else {
-            // Retry failed artwork only on navigation or explicit refresh.
-            self.cache.retain(|_, entry| entry.tex.is_some());
+        }
+        for size in &mut self.sizes {
+            size.pending.clear();
+            if clear {
+                size.cache.clear();
+            } else {
+                // Retry failed artwork only on navigation or explicit refresh.
+                size.cache.retain(|_, entry| entry.tex.is_some());
+            }
         }
     }
     pub fn tick(&mut self, ctx: &egui::Context, small: bool) {
@@ -180,16 +193,17 @@ impl Art {
             self.reset(true);
             self.small = small;
         }
-        for (generation, key, decoded) in self.results.try_iter() {
+        for (generation, (path, wide), decoded) in self.results.try_iter() {
             if self.serial.load(Ordering::Acquire) != generation {
                 continue;
             }
-            self.pending.remove(&key);
+            let size = &mut self.sizes[usize::from(wide)];
+            size.pending.remove(&path);
             let cost = decoded.as_ref().map_or(0, |img| img.pixels.len() * 4);
             let tex = decoded.map(|img| ctx.load_texture("Plex", img, TextureOptions::LINEAR));
             self.seq += 1;
-            self.cache.insert(
-                key,
+            size.cache.insert(
+                path,
                 Entry {
                     tex,
                     last: self.seq,
@@ -199,16 +213,22 @@ impl Art {
             self.used += cost;
         }
         let max = cache_limit(small);
-        while self.used > max || self.cache.len() > 90 {
-            let Some(k) = self
-                .cache
+        while self.used > max || self.sizes.iter().map(|s| s.cache.len()).sum::<usize>() > 90 {
+            let Some((index, path)) = self
+                .sizes
                 .iter()
-                .min_by_key(|(_, entry)| entry.last)
-                .map(|(k, _)| k.clone())
+                .enumerate()
+                .flat_map(|(i, s)| {
+                    s.cache
+                        .iter()
+                        .map(move |(path, entry)| (i, path, entry.last))
+                })
+                .min_by_key(|&(_, _, last)| last)
+                .map(|(i, path, _)| (i, path.clone()))
             else {
                 break;
             };
-            if let Some(old) = self.cache.remove(&k) {
+            if let Some(old) = self.sizes[index].cache.remove(&path) {
                 self.used -= old.cost;
             }
         }
@@ -222,24 +242,25 @@ impl Art {
         if path.is_empty() {
             return None;
         }
-        let key = (path.to_owned(), wide);
-        if let Some(entry) = self.cache.get_mut(&key) {
+        let size = &mut self.sizes[usize::from(wide)];
+        if let Some(entry) = size.cache.get_mut(path) {
             self.seq += 1;
             entry.last = self.seq;
             return entry.tex.clone();
         }
-        if !self.pending.contains(&key)
+        if !size.pending.contains(path)
+            && let Some(server) = server
             && self
                 .tx
                 .try_send((
                     self.serial.load(Ordering::Acquire),
-                    key.clone(),
-                    server?.clone(),
+                    (path.to_owned(), wide),
+                    server.clone(),
                     bounds(wide, self.small),
                 ))
                 .is_ok()
         {
-            self.pending.insert(key);
+            size.pending.insert(path.to_owned());
         }
         None
     }
@@ -294,6 +315,54 @@ mod tests {
     }
 
     #[test]
+    fn rgb_thumbnail_and_translucent_png_match_rgba_conversion() {
+        let jpeg = include_bytes!("../assets/horizon.jpg");
+        let thumb = image::load_from_memory(jpeg).unwrap().thumbnail(300, 450);
+        assert!(thumb.as_rgb8().is_some());
+        let expected = ColorImage::from_rgba_unmultiplied(
+            [thumb.width() as usize, thumb.height() as usize],
+            thumb.into_rgba8().as_raw(),
+        );
+        assert_eq!(decode(jpeg, false).unwrap(), expected);
+
+        let pixels = [255, 0, 0, 0, 30, 80, 120, 128, 0, 10, 250, 255];
+        let mut png = Cursor::new(Vec::new());
+        image::RgbaImage::from_raw(3, 1, pixels.to_vec())
+            .unwrap()
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        assert_eq!(
+            decode(png.get_ref(), false).unwrap(),
+            ColorImage::from_rgba_unmultiplied([3, 1], &pixels)
+        );
+    }
+
+    #[test]
+    fn banner_and_poster_share_lru_but_not_textures() {
+        let ctx = egui::Context::default();
+        let mut art = Art::new(&ctx);
+        let (send, results) = mpsc::channel();
+        art.results = results;
+        let image = ColorImage::new([1, 1], egui::Color32::WHITE);
+        for wide in [false, true] {
+            send.send((0, ("same".into(), wide), Some(image.clone())))
+                .unwrap();
+        }
+        art.tick(&ctx, false);
+        let banner = art.get(None, "same", true).unwrap();
+        let poster = art.get(None, "same", false).unwrap();
+        assert_ne!(poster.id(), banner.id());
+        for n in 0..89 {
+            send.send((0, (n.to_string(), false), Some(image.clone())))
+                .unwrap();
+        }
+        art.tick(&ctx, false);
+        assert_eq!(art.used, 90 * 4);
+        assert!(art.get(None, "same", true).is_none());
+        assert_eq!(art.get(None, "same", false).unwrap().id(), poster.id());
+    }
+
+    #[test]
     fn a_full_page_fits_without_eviction_in_both_modes() {
         for small in [true, false] {
             let (w, h) = bounds(false, small);
@@ -318,8 +387,8 @@ mod tests {
                     TextureOptions::LINEAR,
                 )
             });
-            art.cache.insert(
-                (name.into(), false),
+            art.sizes[0].cache.insert(
+                name.into(),
                 Entry {
                     tex,
                     last: 0,
@@ -329,11 +398,11 @@ mod tests {
         }
         art.used = 4;
         art.reset(false);
-        assert!(art.cache.contains_key(&("good".into(), false)));
-        assert!(!art.cache.contains_key(&("failed".into(), false)));
+        assert!(art.sizes[0].cache.contains_key("good"));
+        assert!(!art.sizes[0].cache.contains_key("failed"));
         assert_eq!(art.used, 4);
         art.tick(&ctx, true);
-        assert!(art.cache.is_empty());
+        assert!(art.sizes.iter().all(|s| s.cache.is_empty()));
         assert_eq!(art.used, 0);
     }
 }

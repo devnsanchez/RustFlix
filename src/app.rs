@@ -15,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc,
     },
     thread,
@@ -484,6 +484,7 @@ impl<T: Send + 'static> Latest<T> {
 
 pub struct Service {
     pages: Latest<(Source, View, u64)>,
+    page_serial: Arc<AtomicU64>,
     watchlist: Latest<Box<dyn FnOnce() -> Update + Send>>,
     tx: mpsc::Sender<Job>,
     pub rx: mpsc::Receiver<ResultMsg>,
@@ -519,7 +520,13 @@ impl Service {
             .map_err(|_| "Impossible de démarrer la connexion.")?;
         let sender = events.clone();
         let wake = ctx.clone();
+        let page_serial = Arc::new(AtomicU64::new(0));
+        let latest = page_serial.clone();
         let pages = Latest::new(move |(source, view, serial): (Source, View, u64)| {
+            let current = || latest.load(Ordering::Acquire) == serial;
+            if !current() {
+                return;
+            }
             let reply = match source {
                 Source::Files(folder) => match view.mode {
                     "offline" => offline::page(&folder, view.start),
@@ -535,10 +542,15 @@ impl Service {
                     }
                     "choose-list" => library::page(&server, "playlists", "", "", view.start),
                     "detail" => library::details(&server, &view.id),
-                    "home" => home(|mode| library::page(&server, mode, "", "", 0)),
-                    mode => library::page(&server, mode, &view.id, &view.term, view.start),
+                    "home" => home(|mode| library::page_while(&server, mode, "", "", 0, &current)),
+                    mode => library::page_while(
+                        &server, mode, &view.id, &view.term, view.start, &current,
+                    ),
                 },
             };
+            if !current() {
+                return;
+            }
             let _ = sender.send(Ok(match reply {
                 Ok(data) => Update::Page(serial, data),
                 Err(e) => Update::Failed(serial, e),
@@ -554,6 +566,7 @@ impl Service {
         })?;
         Ok(Self {
             pages,
+            page_serial,
             watchlist,
             tx,
             rx,
@@ -570,6 +583,7 @@ impl Service {
         self.tx.send(job).is_ok()
     }
     pub fn fetch(&self, server: Source, view: View, serial: u64) {
+        self.page_serial.store(serial, Ordering::Release);
         self.pages.push((server, view, serial));
     }
     pub fn watchlist(&self, work: impl FnOnce() -> Update + Send + 'static) {
@@ -653,6 +667,9 @@ impl Service {
         });
     }
     pub fn discard_pages(&self) {
+        // Stop obsolete multi-page loads between HTTP requests. Playback and
+        // downloads have their own lifetimes and must continue independently.
+        self.page_serial.fetch_add(1, Ordering::AcqRel);
         self.pages.clear();
         self.watchlist.clear();
     }
