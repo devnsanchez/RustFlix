@@ -496,7 +496,13 @@ impl Luma {
                         continue;
                     }
                     if ui.add(b).clicked() {
-                        self.leave(job);
+                        if matches!(job, Job::Logout) && let Some(root)=self.extra.root.clone(){
+                            if self.extra.editing || self.extra.downloads.busy() {
+                                self.error="Terminez les opérations et les téléchargements avant de vous déconnecter.".into();
+                            } else {
+                                self.submit(Job::InspectCopies(root,self.serial));
+                            }
+                        } else {self.leave(job);}
                     }
                 }
             });
@@ -507,9 +513,9 @@ impl Luma {
         let download_note = if self.extra.local {
             "Seules les copies et positions de lecture locales sont utilisées."
         } else if self.info["profileProtected"] == true && self.extra.root.is_some() {
-            "RustFlix doit vérifier ce profil en ligne pour afficher ses téléchargements. Les fichiers restent sur le PC sans chiffrement."
+            "Ce profil exige une vérification en ligne. Les nouveaux médias sont protégés par votre compte Windows. Les anciens restent en clair."
         } else if self.extra.root.is_some() {
-            "Téléchargements disponibles dans les fiches en qualité d’origine. Les copies restent sur ce PC après déconnexion."
+            "Les nouvelles copies sont protégées par votre compte Windows. Les anciennes restent en clair. La déconnexion permet de choisir les copies à conserver."
         } else {
             self.download_problem()
         };
@@ -563,6 +569,10 @@ impl Luma {
     }
 
     pub(super) fn start_queue(&mut self, queue: Queue) {
+        if self.extra.editing && self.view.mode == "file" {
+            self.error = "Attendez la fin de la modification de la copie locale.".to_owned();
+            return;
+        }
         if !self.playing.is_empty() {
             self.error = "Arrêtez le média en cours avant de lancer une autre lecture.".into();
             return;

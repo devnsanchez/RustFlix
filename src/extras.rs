@@ -6,6 +6,8 @@ use crate::{
 };
 
 pub(super) enum Confirm {
+    Logout(Option<offline::CopyPlan>),
+    Resume(offline::Resume),
     RemoveFile(String),
     DeleteList(String),
     RemoveEntry(String, String),
@@ -94,7 +96,23 @@ impl Luma {
         let Some(ask) = self.extra.confirm.as_ref() else {
             return;
         };
+        let details;
         let (heading, explain) = match ask {
+            Confirm::Logout(plan) => {
+                details=match plan {
+                    Some(p)=>format!("Ce profil et ce serveur sur ce PC uniquement. {} copie(s), {:.1} Mio, dont {} sans chiffrement. {} dossier(s) illisible(s) resteront en place. Les versions sur Plex sont conservées.",p.count(),p.bytes as f64/1048576.,p.legacy,p.skipped),
+                    None=>"Les copies n’ont pas pu être vérifiées. La déconnexion les conservera sur ce PC.".to_owned(),
+                };
+                ("Se déconnecter ?", details.as_str())
+            }
+            Confirm::Resume(pair) => {
+                details = format!(
+                    "Ce PC  {}    •    Plex  {}\nChoisissez la position à conserver. Envoyer la position locale peut modifier la progression du profil sur tous ses appareils.",
+                    clock(pair.local),
+                    clock(pair.remote)
+                );
+                ("Quelle position conserver ?", details.as_str())
+            }
             Confirm::Scan(_) => (
                 "Analyser cette bibliothèque ?",
                 "Plex recherchera les nouveaux fichiers. Cette opération peut solliciter le serveur.",
@@ -113,6 +131,7 @@ impl Luma {
             ),
         };
         let mut yes = false;
+        let mut alternate = false;
         let mut no = false;
         let dialog = Modal::new(Id::new("ask")).show(ui.ctx(), |ui| {
             Frame::NONE.inner_margin(Margin::same(18)).show(ui, |ui| {
@@ -121,8 +140,22 @@ impl Luma {
                 ui.label(RichText::new(heading).font(font(22., true)));
                 ui.label(RichText::new(explain).color(DIM));
                 ui.add_space(12.);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     no = action(ui, "Annuler");
+                    if let Confirm::Logout(plan) = ask {
+                        alternate = action(ui, "Déconnecter et garder les copies");
+                        if plan.as_ref().is_some_and(|p| p.count() > 0) {
+                            yes = action(ui, "Déconnecter et supprimer ces copies");
+                        }
+                        return;
+                    }
+                    if let Confirm::Resume(pair) = ask {
+                        alternate = action(ui, "Utiliser Plex sur ce PC");
+                        if pair.local > 0 {
+                            yes = action(ui, "Envoyer à Plex");
+                        }
+                        return;
+                    }
                     yes = ui
                         .add(
                             Button::new(RichText::new("Confirmer").color(ON_ACCENT).strong())
@@ -135,13 +168,33 @@ impl Luma {
         });
         if no || dialog.should_close() {
             self.extra.confirm = None;
+        } else if alternate && let Some(command) = self.extra.confirm.take() {
+            match command {
+                Confirm::Logout(_) => self.leave(Job::Logout),
+                Confirm::Resume(pair) => self.apply_position(pair, false),
+                _ => {}
+            }
         } else if yes && let Some(command) = self.extra.confirm.take() {
             self.confirm_change(command);
         }
     }
 
+    fn apply_position(&mut self, pair: offline::Resume, send: bool) {
+        if self.extra.editing || !self.playing.is_empty() {
+            return;
+        }
+        if let (Some(root), Some(server)) = (self.extra.root.clone(), self.server.clone()) {
+            self.extra.editing = true;
+            self.api
+                .change(self.serial, move || pair.apply(&root, &server, send));
+        }
+    }
+
     pub(super) fn confirm_change(&mut self, command: Confirm) {
         match command {
+            Confirm::Logout(Some(plan)) => self.leave(Job::EraseAndLogout(plan)),
+            Confirm::Logout(None) => self.leave(Job::Logout),
+            Confirm::Resume(pair) => self.apply_position(pair, true),
             Confirm::Scan(id) => self.edit(Edit::Scan(id), None),
             Confirm::DeleteList(id) => self.edit(
                 Edit::Delete(id),
@@ -319,13 +372,29 @@ impl Luma {
             ui.horizontal_wrapped(|ui| {
                 ui.label(
                     RichText::new(format!(
-                        "Sur ce PC   ·   {:.1} Mio",
+                        "{}   ·   {:.1} Mio",
+                        if m["protected"] == true {
+                            "Chiffré sous Windows"
+                        } else {
+                            "Ancienne copie en clair"
+                        },
                         num(m, "bytes") as f64 / 1048576.
                     ))
                     .color(DIM),
                 );
                 if action(ui, "Supprimer la copie locale") {
                     self.extra.confirm = Some(Confirm::RemoveFile(id.into()));
+                }
+                if self.server.is_some()
+                    && !self.extra.editing
+                    && self.playing.is_empty()
+                    && action(ui, "Comparer la reprise avec Plex")
+                    && let (Some(root), Some(server)) =
+                        (self.extra.root.clone(), self.server.clone())
+                {
+                    self.error.clear();
+                    self.extra.editing = true;
+                    self.api.positions(self.serial, root, server, id.to_owned());
                 }
             });
             return;

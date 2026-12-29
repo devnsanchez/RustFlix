@@ -1,6 +1,8 @@
 <img src="assets/rustflix.png" width="72" alt="Logo RustFlix">
 
-# RustFlix 0.5.7 pour Plex
+# RustFlix 0.5.8 pour Plex
+
+> Bêta ciblée en préparation. Les essais sur poste réel restent à valider. La version du code peut différer des installateurs publiés. Vérifiez la signature de l’éditeur avant installation. [Sécurité](SECURITY.md) · [Données personnelles](PRIVACY.md)
 
 RustFlix est un client indépendant pour Windows x64. Il permet de rechercher des films et des séries dans Plex Discover, de les ajouter à la Watchlist du profil connecté et de lire les médias du serveur Plex. Un titre peut rejoindre la Watchlist même si le serveur ne le possède pas.
 
@@ -8,17 +10,19 @@ L’application utilise Rust, egui, OpenGL et libmpv. Elle communique directemen
 
 La barre de titre, le catalogue et les commandes de lecture reprennent le fond graphite et les commandes bleu clair de la suite. Le logo garde son rouge.
 
+La version 0.5.8 protège les nouveaux téléchargements, propose de supprimer les copies du profil à la déconnexion et permet de comparer la position de lecture locale avec celle de Plex. Après la mise à jour, ouvrez le profil et son serveur en ligne une fois avant de partir hors connexion. Le MSI inclut les [notices des composants de protection](packaging/LICENCES.txt).
+
 La version 0.5.7 facilite la reprise d’une série entre deux épisodes et améliore le chargement des affiches lorsque vous changez rapidement de page. Les [mesures sur les affiches](qa/PERFORMANCES-0.5.7.md) complètent les [essais sur les longues saisons et les téléchargements](qa/PERFORMANCES-0.5.6.md).
 
 ## Démarrer
 
 Une seconde ouverture réutilise le lecteur de votre session Windows, y compris depuis la zone de notification. La lecture et les transferts continuent. Le mode de mesure isolé reste indépendant.
 
-Sur la [page de téléchargement](https://github.com/devnsanchez/RustFlix/releases/latest), vérifier la version proposée. Ce guide décrit RustFlix 0.5.7. Installer le MSI Windows x64, puis ouvrir **RustFlix** depuis le menu Démarrer.
+Sur la [page de téléchargement](https://github.com/devnsanchez/RustFlix/releases/latest), vérifier la version proposée. Ce guide décrit RustFlix 0.5.8. Installer le MSI Windows x64, puis ouvrir **RustFlix** depuis le menu Démarrer.
 
 RustFlix succède à Luma Plex. Depuis la version 0.5.1, le MSI installe `%LOCALAPPDATA%\Programs\RustFlix\RustFlix.exe` et recrée le raccourci du menu Démarrer. Lors de la mise à niveau, il reprend le démarrage Windows si la commande enregistrée correspond exactement à l’ancienne installation de `Luma Plex\Luma.exe`. Une commande personnalisée reste intacte. Pensez à repointer vos raccourcis personnels vers le nouveau fichier.
 
-Les profils, réglages et téléchargements conservent leurs emplacements. L’identifiant RustPilot reste `luma`. Le MSI conserve le nom `RustPilot-luma-0.5.7-windows-x64.msi` pour la détection des mises à jour.
+Les profils, réglages et téléchargements conservent leurs emplacements. L’identifiant RustPilot reste `luma`. Le MSI conserve le nom `RustPilot-luma-0.5.8-windows-x64.msi` pour la détection des mises à jour.
 
 1. Si nécessaire, cliquer sur **Associer mon compte** puis scanner le QR code ou saisir le code sur [plex.tv/link](https://plex.tv/link) depuis un téléphone. La page d’autorisation de Plex est la seule étape qui requiert un navigateur sur l’un des appareils.
 2. Choisir le profil Plex Home. Pour ouvrir directement un profil protégé aux prochains démarrages, saisir son PIN, cocher **Mémoriser mon choix** et valider. Toute personne utilisant cette session Windows pourra alors ouvrir ce profil sans PIN.
@@ -159,9 +163,17 @@ Une fois le fichier complet, il apparaît automatiquement en tête de **Terminé
 
 Le [propriétaire du serveur](https://support.plex.tv/articles/201018507-download-media/) peut enregistrer ses originaux. Sur une bibliothèque partagée, RustFlix vérifie le droit du profil auprès de Plex, y compris dans les [fonctionnalités de la bibliothèque](https://developer.plex.tv/pms/). En cas de refus, le propriétaire peut vérifier **Autoriser les téléchargements** dans les [restrictions du partage](https://support.plex.tv/articles/204232573-restricting-the-shares/). Après une modification, reconnecter le serveur depuis les réglages. RustPilot expose le résultat dans `state` avec `server.downloadAccess` et, en cas de problème, `server.downloadError`.
 
-Les profils avec PIN doivent s’authentifier pour retrouver leurs copies dans RustFlix et ne sont pas ouverts au démarrage hors connexion. Le bouton **Supprimer la copie locale** ne touche pas à la bibliothèque du serveur. RustFlix ne synchronise pas les positions hors ligne avec le serveur.
+Les profils avec PIN doivent s’authentifier pour retrouver leurs copies dans RustFlix et ne sont pas ouverts au démarrage hors connexion. Le bouton **Supprimer la copie locale** ne touche pas à la bibliothèque du serveur.
 
-Pour démarrer sans contacter Plex, utiliser `RustFlix.exe --hors-ligne`. RustFlix vérifie la présence d’une association locale et ouvre le dernier couple profil et serveur autorisé. En cas d’échec de connexion, **Mes téléchargements** permet également d’y accéder. Un changement de profil ou une déconnexion retire l’accès précédent depuis l’interface. Les fichiers restent **non chiffrés** dans `%LOCALAPPDATA%\Luma-Plex\Downloads`. Sur un PC partagé, les supprimer avant déconnexion ou utiliser des sessions Windows distinctes.
+**Reprise après reconnexion.** Sur la fiche du téléchargement, choisir **Comparer la reprise avec Plex**. Si les positions diffèrent, choisir la position Plex pour ce PC ou envoyer la position de ce PC au serveur. RustFlix vérifie l’identité du titre, sa durée et les deux positions avant d’appliquer le choix. Une lecture terminée sans position de reprise locale ne permet pas de réinitialiser celle du serveur.
+
+Après la mise à niveau vers la 0.5.8, ouvrir une fois le profil et le serveur en ligne avant la prochaine utilisation hors connexion. Cette étape renouvelle l’autorisation locale protégée par Windows sans modifier les téléchargements existants. Un identifiant de profil écrit en clair sur le disque ne suffit plus à sélectionner une bibliothèque.
+
+Pour démarrer sans contacter Plex, utiliser `RustFlix.exe --hors-ligne`. RustFlix vérifie la présence d’une association locale et ouvre le dernier couple profil et serveur autorisé. En cas d’échec de connexion, **Mes téléchargements** permet également d’y accéder. Un changement de profil ou une déconnexion retire l’accès précédent depuis l’interface.
+
+**Protection des copies à partir de la 0.5.8.** Chaque nouveau média est chiffré par blocs avec une clé aléatoire propre au fichier (AES-256-GCM via ring). Windows protège la clé et les métadonnées via [DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) pour la session utilisateur avec une liaison au profil, au serveur et au média. Une erreur de protection interrompt le téléchargement. Les noms de dossiers et les tailles restent visibles sur le disque. Les anciennes copies restent lisibles en clair. Pour les remplacer, vérifier que le téléchargement est toujours autorisé, supprimer la copie puis télécharger à nouveau. Une ancienne version de RustFlix ne pourra pas lire les copies chiffrées.
+
+**PC partagé.** Utiliser des comptes Windows distincts. Un autre logiciel travaillant sous le même compte Windows peut aussi utiliser DPAPI. Dans **Réglages → Déconnexion**, consulter le nombre, le volume et les anciennes copies du profil et du serveur ouverts. Choisir de les garder ou de les supprimer explicitement. Les autres profils, serveurs, fichiers inconnus et dossiers illisibles sont conservés. Une déconnexion via RustPilot conserve les fichiers.
 
 Le Gestionnaire d’identification Windows conserve l’autorisation du compte et, sur demande, celle du profil. RustFlix ne conserve jamais le PIN. Au démarrage, RustFlix vérifie le compte, le profil et son autorisation auprès de Plex. Si Plex refuse cette autorisation, il faut sélectionner à nouveau le profil et saisir son PIN. **Réglages → Déconnexion** supprime les deux autorisations du PC et les choix de serveur de tous les profils.
 

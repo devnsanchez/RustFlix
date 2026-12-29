@@ -1,4 +1,11 @@
-RustFlix 0.5.7   •   Client indépendant pour Plex   •   Windows x64
+RustFlix 0.5.8   •   Client indépendant pour Plex   •   Windows x64
+
+Windows protège les nouveaux téléchargements sous ton compte utilisateur.
+Les anciennes copies restent en clair. Dans Réglages, Déconnexion propose
+de supprimer les copies reconnues du profil et du serveur ouverts. Pour
+partager ce PC, utilise des comptes Windows distincts.
+Après la mise à jour, reconnecte une fois le profil et le serveur en ligne
+avant de repartir hors connexion.
 
 Démarrage
 
@@ -164,4 +171,5 @@ La lecture utilise tes bibliothèques personnelles et tes copies locales.
 La recherche « Tout Plex » dépend des titres référencés par Plex pour ton
 profil. La programmation d’enregistrements TV et l’administration complète
 du serveur restent indisponibles. Le dossier moteur contient la licence et
-la provenance de libmpv.
+la provenance de libmpv. Le fichier LICENCES.txt regroupe les notices
+des composants utilisés pour protéger les téléchargements.

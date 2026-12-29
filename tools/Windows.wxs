@@ -29,6 +29,10 @@
             <File Id="Exe2" Source="$(var.Dist)\DEMARRAGE.txt" />
             <RegistryValue Root="HKCU" Key="Software\RustPilot\Installations\luma" Name="File2" Type="string" Value="[#Exe2]" KeyPath="yes" />
           </Component>
+          <Component Id="OfflineNotices" Guid="89C1295F-E649-4945-B066-71EE5AE8D337">
+            <File Id="OfflineLicenses" Source="$(var.Root)\packaging\LICENCES.txt" />
+            <RegistryValue Root="HKCU" Key="Software\RustPilot\Installations\luma" Name="OfflineNotices" Type="string" Value="[#OfflineLicenses]" KeyPath="yes" />
+          </Component>
           <Component Id="PreserveStartup" Guid="5E327831-6051-4810-8912-4DD367F2A5D4"
                      Condition="WIX_UPGRADE_DETECTED AND ((PREVIOUS_LUMA_RUN ~= ExpectedLumaRun AND NOT PREVIOUS_RUSTFLIX_RUN) OR PREVIOUS_RUSTFLIX_RUN ~= ExpectedRustFlixRun)">
             <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="RustFlix" Type="string" Value="&quot;[#Exe1]&quot;" KeyPath="yes" />
@@ -68,6 +72,7 @@
       <ComponentRef Id="File3" />
       <ComponentRef Id="File4" />
       <ComponentRef Id="File5" />
+      <ComponentRef Id="OfflineNotices" />
       <ComponentRef Id="PreserveStartup" />
       <ComponentRef Id="RetireLumaStartup" />
       <ComponentRef Id="StartMenu" />

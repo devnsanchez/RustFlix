@@ -73,6 +73,8 @@ pub enum Job {
         enabled: bool,
     },
     Logout,
+    InspectCopies(PathBuf, u64),
+    EraseAndLogout(offline::CopyPlan),
 }
 pub enum Update {
     Login,
@@ -90,6 +92,8 @@ pub enum Update {
     WatchlistMatch(u64, Result<Option<Value>, String>),
     DiscoverInfo(u64, Option<Value>),
     Local(PathBuf),
+    Copies(u64, Result<offline::CopyPlan, String>),
+    Positions(u64, Result<offline::Resume, String>),
     Edit(u64, Result<&'static str, String>),
     DownloadIndex(Result<HashSet<String>, String>),
     Progress(String, u64, u64),
@@ -266,8 +270,7 @@ impl Backend {
         if !self.account.paired_locally() {
             return Err("Associez ce PC avant d’utiliser les téléchargements.".into());
         }
-        let scope = std::fs::read_to_string(self.marker())
-            .map_err(|_| "Aucune bibliothèque locale associée.")?;
+        let scope = offline::load_scope(&self.marker(), &self.account.device)?;
         folder(&self.data, &scope)
     }
 
@@ -380,7 +383,8 @@ impl Backend {
         {
             let scope = format!("{}_{}", profile, server.machine);
             folder(&self.data, &scope).ok().filter(|_| {
-                self.account.profile_protected || fs::write(self.marker(), scope).is_ok()
+                self.account.profile_protected
+                    || offline::remember_scope(&self.marker(), &self.account.device, &scope).is_ok()
             })
         } else {
             None
@@ -436,13 +440,19 @@ impl Backend {
                 self.remember_server(&id, enabled)?;
                 Ok(Update::ServerRemembered(enabled))
             }
-            Job::Logout => {
+            Job::InspectCopies(root, serial) => {
+                Ok(Update::Copies(serial, offline::CopyPlan::inspect(root)))
+            }
+            Job::Logout | Job::EraseAndLogout(_) => {
                 self.servers.clear();
                 let offline = self.forget();
                 let servers = PreferredServers::clear(&self.data);
                 self.account.logout()?;
                 servers?;
                 offline?;
+                if let Job::EraseAndLogout(plan) = job {
+                    plan.erase()?;
+                }
                 Ok(Update::Login)
             }
         }
@@ -598,6 +608,15 @@ impl Service {
         let wake = self.ctx.clone();
         thread::spawn(move || {
             let _ = sender.send(Ok(Update::Edit(serial, work())));
+            wake.request_repaint();
+        });
+    }
+    pub fn positions(&self, serial: u64, root: PathBuf, server: Server, id: String) {
+        let sender = self.events.clone();
+        let wake = self.ctx.clone();
+        thread::spawn(move || {
+            let result = offline::Resume::compare(&root, &server, &id);
+            let _ = sender.send(Ok(Update::Positions(serial, result)));
             wake.request_repaint();
         });
     }

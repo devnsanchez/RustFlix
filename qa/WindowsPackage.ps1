@@ -54,6 +54,7 @@ try {
     Assert-RustFlixTable 'SELECT `Value` FROM `Property` WHERE `Property` = ''ARPPRODUCTICON''' 'RustFlix.ico'
     Assert-RustFlixTable 'SELECT `DefaultDir` FROM `Directory` WHERE `Directory` = ''INSTALLFOLDER''' 'RustFlix'
     Assert-RustFlixTable 'SELECT `FileName` FROM `File` WHERE `File` = ''Exe1''' 'RustFlix.exe'
+    Assert-RustFlixTable 'SELECT `FileName` FROM `File` WHERE `File` = ''OfflineLicenses''' 'LICENCES.txt'
     Assert-RustFlixTable 'SELECT `Target` FROM `Shortcut` WHERE `Name` = ''RustFlix''' '[#Exe1]'
     Assert-RustFlixTable 'SELECT `Icon_` FROM `Shortcut` WHERE `Name` = ''RustFlix''' 'RustFlix.ico'
     Assert-RustFlixTable 'SELECT `Value` FROM `Registry` WHERE `Component_` = ''PreserveStartup''' '"[#Exe1]"'

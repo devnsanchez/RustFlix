@@ -21,6 +21,18 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 use uuid::Uuid;
+use zeroize::{Zeroize, Zeroizing};
+
+#[path = "offline_protection.rs"]
+mod protection;
+
+#[derive(Serialize, Deserialize)]
+struct MediaKey([u8; 32]);
+impl Drop for MediaKey {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
 
 #[path = "offline_stream.rs"]
 mod offline_stream;
@@ -48,6 +60,8 @@ static ACTIVE: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 #[serde(deny_unknown_fields)]
 struct Record {
     schema: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key: Option<MediaKey>,
     added: u64,
     id: String,
     kind: String,
@@ -102,6 +116,7 @@ impl Record {
             .unwrap_or(0);
         Ok(Self {
             schema: SCHEMA.into(),
+            key: None,
             added: 0,
             id: id.into(),
             kind: kind.into(),
@@ -123,10 +138,20 @@ impl Record {
     fn value(self) -> Value {
         json!({"id":self.id,"kind":self.kind,"title":self.title,"show":self.show,
             "quality":self.quality,"year":self.year,"season":self.season,"episode":self.episode,
-            "duration":self.duration,"offset":self.offset,"bytes":self.bytes})
+            "duration":self.duration,"offset":self.offset,"bytes":self.bytes,"protected":self.key.is_some()})
+    }
+    fn disk_size(&self) -> Option<u64> {
+        if self.key.is_some() {
+            protection::encoded_len(self.bytes)
+        } else {
+            Some(self.bytes)
+        }
     }
     fn write(&self, dir: &Path) -> Result<(), String> {
-        let bytes = serde_json::to_vec(self).map_err(|_| STORAGE)?;
+        let mut bytes = Zeroizing::new(serde_json::to_vec(self).map_err(|_| STORAGE)?);
+        if self.key.is_some() {
+            bytes = protection::manifest(true, dir.parent().ok_or(INVALID)?, &self.id, &bytes)?;
+        }
         if bytes.len() as u64 > MAX_INDEX {
             return Err(STORAGE.into());
         }
@@ -160,9 +185,38 @@ fn metadata(path: &Path) -> Result<fs::Metadata, String> {
     }
     Ok(meta)
 }
+
+const RECONNECT: &str = "Reconnectez une fois ce profil et son serveur en ligne pour autoriser les téléchargements hors connexion.";
+
+/// Never trust a profile identifier read directly from the filesystem.
+/// A pre-0.5.8 authorization is reissued only after successful online login.
+pub fn remember_scope(path: &Path, device: &str, scope: &str) -> Result<(), String> {
+    let data = protection::manifest(true, Path::new("association"), device, scope.as_bytes())?;
+    let mut file = File::create_new(path).map_err(|_| STORAGE)?;
+    file.write_all(&data)
+        .and_then(|_| file.sync_all())
+        .map_err(|_| STORAGE.into())
+}
+pub fn load_scope(path: &Path, device: &str) -> Result<String, String> {
+    let meta = metadata(path).map_err(|_| RECONNECT)?;
+    if !meta.is_file() || meta.len() > MAX_INDEX {
+        return Err(RECONNECT.into());
+    }
+    let mut data = Vec::new();
+    File::open(path)
+        .and_then(|f| f.take(MAX_INDEX + 1).read_to_end(&mut data))
+        .map_err(|_| RECONNECT)?;
+    let packet = data.strip_prefix(protection::MAGIC).ok_or(RECONNECT)?;
+    let value = protection::manifest(false, Path::new("association"), device, packet)
+        .map_err(|_| RECONNECT)?;
+    std::str::from_utf8(&value)
+        .map(str::to_owned)
+        .map_err(|_| RECONNECT.into())
+}
+
 fn dir_for(root: &Path, id: &str) -> Result<PathBuf, String> {
     let id = number(id)?;
-    if !metadata(root)?.is_dir() {
+    if !metadata(root)?.is_dir() || !metadata(root.parent().ok_or(INVALID)?)?.is_dir() {
         return Err(INVALID.into());
     }
     Ok(root.join(format!("{PREFIX}{id}")))
@@ -183,17 +237,26 @@ fn stored(root: &Path, id: &str) -> Result<(Record, PathBuf), String> {
         .take(MAX_INDEX + 1)
         .read_to_end(&mut buffer)
         .map_err(|_| INVALID)?;
-    let rec: Record = serde_json::from_slice(&buffer).map_err(|_| INVALID)?;
+    let protected = buffer.starts_with(protection::MAGIC);
+    let bytes = if let Some(packet) = buffer.strip_prefix(protection::MAGIC) {
+        protection::manifest(false, root, id, packet)?
+    } else {
+        Zeroizing::new(buffer)
+    };
+    let rec: Record = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
+    if rec.key.is_some() != protected {
+        return Err(INVALID.into());
+    }
     if rec.schema != SCHEMA || rec.id != id || !accepted(&rec.kind) || rec.bytes == 0 {
         return Err(INVALID.into());
     }
     let data = metadata(&dir.join(DATA))?;
-    if !data.is_file() || data.len() != rec.bytes {
+    if !data.is_file() || Some(data.len()) != rec.disk_size() {
         return Err(INVALID.into());
     }
     Ok((rec, dir))
 }
-fn open_file(root: &Path, id: &str) -> Result<File, String> {
+fn open_file(root: &Path, id: &str) -> Result<protection::Reader, String> {
     let (rec, dir) = stored(root, id)?;
     let mut options = OpenOptions::new();
     options.read(true);
@@ -205,10 +268,10 @@ fn open_file(root: &Path, id: &str) -> Result<File, String> {
     }
     let file = options.open(dir.join(DATA)).map_err(|_| INVALID)?;
     let meta = file.metadata().map_err(|_| INVALID)?;
-    if !meta.is_file() || meta.len() != rec.bytes {
+    if !meta.is_file() || Some(meta.len()) != rec.disk_size() {
         return Err(INVALID.into());
     }
-    Ok(file)
+    protection::Reader::new(file, rec.bytes, rec.key.as_ref().map(|k| &k.0))
 }
 
 pub fn find(root: &Path, id: &str) -> Result<Value, String> {
@@ -325,6 +388,9 @@ pub fn set_offset(root: &Path, id: &str, offset: u64) -> Result<(), String> {
 }
 pub fn remove(root: &Path, id: &str) -> Result<(), String> {
     let _guard = EDIT.lock().map_err(|_| STORAGE)?;
+    remove_one(root, id)
+}
+fn remove_one(root: &Path, id: &str) -> Result<(), String> {
     let (_, dir) = stored(root, id)?;
     // Refuse ambiguous directories. Never remove recursively or take any path
     // from a title, manifest or server value.
@@ -339,6 +405,138 @@ pub fn remove(root: &Path, id: &str) -> Result<(), String> {
     fs::remove_file(dir.join(INDEX))
         .and_then(|_| fs::remove_dir(dir))
         .map_err(|_| "Le média a été supprimé mais le dossier est resté sur le disque.".into())
+}
+
+/// Snapshot the exact set shown before sign out. Never enumerate a second
+/// time to decide what to delete and never remove a parent directory.
+pub struct CopyPlan {
+    root: PathBuf,
+    items: Vec<(String, u64, u64)>,
+    pub bytes: u64,
+    pub legacy: usize,
+    pub skipped: usize,
+}
+impl CopyPlan {
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+    pub fn inspect(root: PathBuf) -> Result<Self, String> {
+        let mut plan = Self {
+            root,
+            items: vec![],
+            bytes: 0,
+            legacy: 0,
+            skipped: 0,
+        };
+        if !plan.root.try_exists().map_err(|_| INVALID)? {
+            return Ok(plan);
+        }
+        if !metadata(&plan.root)?.is_dir() {
+            return Err(INVALID.into());
+        }
+        for entry in fs::read_dir(&plan.root).map_err(|_| INVALID)? {
+            let name = entry.map_err(|_| INVALID)?.file_name();
+            let Some(id) = name.to_str().and_then(|n| n.strip_prefix(PREFIX)) else {
+                continue;
+            };
+            let Ok((rec, _)) = stored(&plan.root, id) else {
+                plan.skipped += 1;
+                continue;
+            };
+            plan.bytes = plan.bytes.saturating_add(rec.bytes);
+            plan.legacy += usize::from(rec.key.is_none());
+            plan.items.push((rec.id, rec.added, rec.bytes));
+        }
+        Ok(plan)
+    }
+    pub fn erase(self) -> Result<(), String> {
+        let _guard = EDIT.lock().map_err(|_| STORAGE)?;
+        let mut failed = 0;
+        for (id, added, bytes) in self.items {
+            if !stored(&self.root, &id).is_ok_and(|(r, _)| r.added == added && r.bytes == bytes)
+                || remove_one(&self.root, &id).is_err()
+            {
+                failed += 1;
+            }
+        }
+        if failed == 0 {
+            Ok(())
+        } else {
+            Err(format!(
+                "Déconnexion terminée. Suppression incomplète pour {failed} copie(s). Vérifiez vos téléchargements."
+            ))
+        }
+    }
+}
+
+#[derive(PartialEq, Debug)]
+pub struct Resume {
+    id: String,
+    added: u64,
+    duration: u64,
+    pub local: u64,
+    pub remote: u64,
+    watched: bool,
+}
+impl Resume {
+    pub fn compare(root: &Path, server: &Server, id: &str) -> Result<Self, String> {
+        let (record, _) = stored(root, id)?;
+        let remote = library::details(server, id)?;
+        Self::positions(record, &remote)
+    }
+    fn positions(rec: Record, remote: &Value) -> Result<Self, String> {
+        if rec.duration == 0
+            || remote["id"] != rec.id
+            || remote["kind"] != rec.kind
+            || remote["title"] != rec.title
+            || remote["show"].as_str().unwrap_or_default() != rec.show
+            || remote["year"].as_u64() != rec.year
+            || remote["duration"] != rec.duration
+            || remote["season"].as_u64() != rec.season
+            || remote["episode"].as_u64() != rec.episode
+            || rec.offset >= rec.duration
+        {
+            return Err("La version sur le serveur diffère de la copie locale.".into());
+        }
+        let pos = remote["offset"]
+            .as_u64()
+            .filter(|v| *v < rec.duration)
+            .ok_or("Position Plex invalide.")?;
+        Ok(Self {
+            id: rec.id,
+            added: rec.added,
+            duration: rec.duration,
+            local: rec.offset,
+            remote: pos,
+            watched: remote["watched"] == true,
+        })
+    }
+    pub fn apply(self, root: &Path, server: &Server, send: bool) -> Result<&'static str, String> {
+        if self != Self::compare(root, server, &self.id)? {
+            return Err("Les positions ont changé. Comparez-les à nouveau.".into());
+        }
+        if send {
+            if self.local == 0 {
+                return Err("Aucune position locale à envoyer.".into());
+            }
+            server.timeline(
+                &Uuid::new_v4().to_string(),
+                &self.id,
+                "stopped",
+                self.local,
+                self.duration,
+            )?;
+            if Self::compare(root, server, &self.id)?.remote != self.local {
+                return Err(
+                    "Plex n’a pas confirmé cette position. La copie locale est conservée.".into(),
+                );
+            }
+            Ok("Position confirmée par Plex.")
+        } else {
+            set_offset(root, &self.id, self.remote)?;
+            Ok("Position Plex enregistrée sur ce PC.")
+        }
+    }
 }
 
 struct Staging(PathBuf);
@@ -516,7 +714,8 @@ pub fn download(
     let temporary = root.join(format!("{}.part", Uuid::new_v4()));
     fs::create_dir(&temporary).map_err(|_| STORAGE)?;
     let stage = Staging(temporary);
-    let mut file = File::create_new(stage.0.join(TEMP)).map_err(|_| STORAGE)?;
+    let file = File::create_new(stage.0.join(TEMP)).map_err(|_| STORAGE)?;
+    let mut file = protection::Writer::new(file, &mut rec.key.insert(MediaKey([0; 32])).0)?;
 
     // A stalled reader has no file handles. Its next send fails as soon as
     // the network responds, even if a retry has reset the shared cancel flag.
@@ -547,7 +746,7 @@ pub fn download(
                 progress(0, total);
             }
             Event::Bytes(buffer, n) => {
-                file.write_all(&buffer[..n]).map_err(|_| STORAGE)?;
+                file.push(&buffer[..n])?;
                 rec.bytes += n as u64;
                 // All blocks fit, even if the reader is stalled or already at EOF.
                 let _ = recycle.send(buffer);
@@ -562,8 +761,7 @@ pub fn download(
     if rec.bytes == 0 || (total != 0 && total != rec.bytes) {
         return Err("Le fichier reçu est incomplet.".into());
     }
-    file.sync_all().map_err(|_| STORAGE)?;
-    drop(file);
+    file.finish()?;
     check()?;
     fs::rename(stage.0.join(TEMP), stage.0.join(DATA)).map_err(|_| STORAGE)?;
     rec.added = SystemTime::UNIX_EPOCH
@@ -741,6 +939,102 @@ mod tests {
         rec.write(&sub).unwrap();
     }
     #[test]
+    fn offline_authorization_requires_the_same_device_and_a_sealed_marker() {
+        let root = Folder::new();
+        let path = root.0.join("offline-profile");
+        remember_scope(&path, "device-a", "18_server").unwrap();
+        assert_eq!(load_scope(&path, "device-a").unwrap(), "18_server");
+        assert!(load_scope(&path, "device-b").is_err());
+        assert!(remember_scope(&path, "device-a", "19_server").is_err());
+        fs::write(&path, "19_server").unwrap();
+        assert!(load_scope(&path, "device-a").is_err());
+    }
+
+    #[test]
+    fn protected_copy_binds_profile_and_rejects_modified_blocks() {
+        let a = Folder::new();
+        let b = Folder::new();
+        let root = &a.0;
+        let mut rec = Record::new(&item()).unwrap();
+        let data = vec![95u8; 2 * BLOCK_SIZE + 9];
+        rec.bytes = data.len() as u64;
+        let sub = dir_for(root, &rec.id).unwrap();
+        fs::create_dir(&sub).unwrap();
+        let file = File::create_new(sub.join(DATA)).unwrap();
+        let mut writer =
+            protection::Writer::new(file, &mut rec.key.insert(MediaKey([0; 32])).0).unwrap();
+        for bytes in data.chunks(777) {
+            writer.push(bytes).unwrap();
+        }
+        writer.finish().unwrap();
+        rec.write(&sub).unwrap();
+        let mut reader = open_file(root, "42").unwrap();
+        let mut range = [0u8; 15];
+        reader
+            .read_at((BLOCK_SIZE * 2 - 6) as u64, &mut range)
+            .unwrap();
+        assert_eq!(range, [95; 15]);
+        reader.read_at(2, &mut range).unwrap();
+        assert_eq!(range, [95; 15]);
+        assert!(reader.read_at(data.len() as u64, &mut range).is_err());
+        drop(reader);
+        assert_eq!(find(root, "42").unwrap()["protected"], true);
+        let other = dir_for(&b.0, "42").unwrap();
+        fs::create_dir(&other).unwrap();
+        for f in [INDEX, DATA] {
+            fs::copy(sub.join(f), other.join(f)).unwrap();
+        }
+        assert!(open_file(&b.0, "42").is_err());
+        let mut content = fs::read(sub.join(DATA)).unwrap();
+        content[0] ^= 1;
+        fs::write(sub.join(DATA), content).unwrap();
+        assert!(
+            open_file(root, "42")
+                .unwrap()
+                .read_at(0, &mut range)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn logout_snapshot_preserves_other_profiles_and_later_arrivals() {
+        let a = Folder::new();
+        let b = Folder::new();
+        save(&a.0, 1);
+        save(&a.0, 2);
+        save(&b.0, 1);
+        fs::create_dir(dir_for(&a.0, "8").unwrap()).unwrap();
+        let plan = CopyPlan::inspect(a.0.clone()).unwrap();
+        assert_eq!(
+            (plan.count(), plan.bytes, plan.legacy, plan.skipped),
+            (2, 12, 2, 1)
+        );
+        save(&a.0, 3);
+        let (mut rec, dir) = stored(&a.0, "2").unwrap();
+        rec.added = 111;
+        rec.write(&dir).unwrap();
+        assert!(plan.erase().is_err());
+        assert!(find(&a.0, "1").is_err());
+        for id in ["2", "3"] {
+            assert!(find(&a.0, id).is_ok());
+        }
+        assert!(find(&b.0, "1").is_ok());
+        assert!(dir_for(&a.0, "8").unwrap().is_dir());
+    }
+
+    #[test]
+    fn resume_compares_the_same_media_and_refuses_changed_identity() {
+        let mut remote = item();
+        let mut rec = Record::new(&remote).unwrap();
+        rec.offset = 2100;
+        remote["offset"] = json!(3700);
+        let pair = super::Resume::positions(rec, &remote).unwrap();
+        assert_eq!((pair.local, pair.remote), (2100, 3700));
+        remote["episode"] = json!(13);
+        assert!(super::Resume::positions(Record::new(&item()).unwrap(), &remote).is_err());
+    }
+
+    #[test]
     fn page_keeps_completed_copies_until_the_new_download_is_published() {
         let _lock = NETWORK_TEST.lock().unwrap();
         let folder = Folder::new();
@@ -809,7 +1103,10 @@ mod tests {
         assert!(progress.contains(&(0, 6)));
         assert!(download(root, &server, &v, &AtomicBool::new(false), |_, _| {}).is_err());
         let dir = dir_for(root, "42").unwrap();
-        let manifest = fs::read_to_string(dir.join(INDEX)).unwrap();
+        let raw = fs::read(dir.join(INDEX)).unwrap();
+        assert!(raw.starts_with(protection::MAGIC));
+        assert_ne!(fs::read(dir.join(DATA)).unwrap(), b"abcdef");
+        let manifest = String::from_utf8_lossy(&raw);
         for secret in [
             "secret",
             "private",
@@ -978,7 +1275,13 @@ mod tests {
         assert_eq!(fs::read_dir(root).unwrap().count(), 1);
         let (rec, dir) = stored(root, "43").unwrap();
         assert_eq!(rec.episode, Some(4));
-        assert_eq!(fs::read(dir.join(DATA)).unwrap(), b"xyzlast");
+        assert_ne!(fs::read(dir.join(DATA)).unwrap(), b"xyzlast");
+        let mut plain = [0; 7];
+        open_file(root, "43")
+            .unwrap()
+            .read_at(0, &mut plain)
+            .unwrap();
+        assert_eq!(&plain, b"xyzlast");
     }
 
     #[test]
@@ -1017,7 +1320,13 @@ mod tests {
         wake.send(Resume::AfterCancel).unwrap();
         worker.join().unwrap();
         let (_, dir) = stored(root, "42").unwrap();
-        assert_eq!(fs::read(dir.join(DATA)).unwrap(), b"new");
+        assert_ne!(fs::read(dir.join(DATA)).unwrap(), b"new");
+        let mut plain = [0; 3];
+        open_file(root, "42")
+            .unwrap()
+            .read_at(0, &mut plain)
+            .unwrap();
+        assert_eq!(&plain, b"new");
         assert_eq!(fs::read_dir(root).unwrap().count(), 1);
     }
     #[test]

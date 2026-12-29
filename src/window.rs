@@ -364,6 +364,26 @@ impl Luma {
                 continue;
             }
             match reply {
+                Ok(Update::Copies(serial, plan)) => {
+                    self.busy = false;
+                    if self.serial == serial {
+                        self.extra.confirm = Some(extras::Confirm::Logout(plan.ok()));
+                    }
+                    continue;
+                }
+                Ok(Update::Positions(serial, result)) => {
+                    self.extra.editing = false;
+                    if self.serial == serial {
+                        match result {
+                            Ok(pair) if pair.local == pair.remote => {
+                                self.extra.notify("Les positions sont identiques.")
+                            }
+                            Ok(pair) => self.extra.confirm = Some(extras::Confirm::Resume(pair)),
+                            Err(e) => self.error = e,
+                        }
+                    }
+                    continue;
+                }
                 Ok(Update::DownloadIndex(result)) => {
                     let queue = &mut self.extra.downloads;
                     let requested = queue.waiting.len();

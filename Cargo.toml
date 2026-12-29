@@ -1,6 +1,6 @@
 [package]
 name = "luma-plex"
-version = "0.5.7"
+version = "0.5.8"
 edition = "2024"
 description = "RustFlix, client Windows natif pour Plex"
 publish = false
@@ -10,6 +10,8 @@ name = "RustFlix"
 path = "src/main.rs"
 
 [dependencies]
+ring = "0.17.14"
+zeroize = "1.9"
 raw-window-handle = "0.6.2"
 keyring = { version = "3.6.3", features = ["windows-native"] }
 libloading = "0.9"
@@ -27,7 +29,7 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 windows-sys = { version = "0.61", features = [
     "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Dwm", "Win32_UI_Shell",
-    "Win32_Security", "Win32_System_Threading",
+    "Win32_Security", "Win32_Security_Cryptography", "Win32_System_Threading",
     "Win32_System_LibraryLoader", "Win32_System_Registry",
 ] }
 chrono = { version = "0.4.42", default-features = false, features = ["clock", "std"] }

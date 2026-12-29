@@ -6,8 +6,7 @@ use crate::{
 };
 use reqwest::{Method, StatusCode};
 use std::{
-    fs::File,
-    io::{self, Read, Seek, SeekFrom, Write},
+    io::{self, Write},
     net::{Shutdown, TcpStream},
     path::Path,
     sync::{Arc, Mutex},
@@ -23,14 +22,14 @@ pub struct LocalStream {
 struct Source {
     host: String,
     route: String,
-    file: Mutex<File>,
+    file: Mutex<super::protection::Reader>,
     len: u64,
 }
 
 impl LocalStream {
     pub fn open(root: &Path, id: &str) -> Result<Self, String> {
         let file = open_file(root, id)?;
-        let len = file.metadata().map_err(|_| super::INVALID)?.len();
+        let len = file.len;
         let err = |_| "Impossible d’ouvrir la lecture hors connexion.".to_owned();
         let (listener, host, stop) = Listener::bind().map_err(err)?;
         let route = format!("/{}", Uuid::new_v4());
@@ -134,8 +133,7 @@ impl Source {
                     .file
                     .lock()
                     .map_err(|_| io::Error::other("Média inaccessible."))?;
-                file.seek(SeekFrom::Start(pos))?;
-                file.read_exact(&mut buffer[..n])?;
+                file.read_at(pos, &mut buffer[..n])?;
             }
             socket.write_all(&buffer[..n])?;
             pos += n as u64;
