@@ -2,7 +2,9 @@
 
 # RustFlix 1.0.0 pour Plex
 
-> Version candidate 1.0.0. Les essais sur serveur distant, les vérifications sur poste réel et la diffusion de la 1.0 restent en attente. Vérifiez la version et la signature de l’éditeur avant installation. [Sécurité](SECURITY.md) · [Données personnelles](PRIVACY.md)
+> **[Préversion 1.0.0 pour Windows x64](https://github.com/devnsanchez/RustFlix/releases/tag/windows-0968f5cf57ebe69d8669c900404251d714be1cb9)** · Installateur non signé, réservé aux essais sur un profil de test. RustApps conserve la version stable 0.5.7. En cas d’alerte, gardez les protections de Windows actives.
+>
+> Les [essais sur Windows Server 2025 x64](https://github.com/devnsanchez/RustFlix/actions/runs/52739354223) ont validé l’installation neuve et la mise à niveau depuis la 0.5.7 avec données fictives. La reprise sur serveur distant et le décodage matériel restent à vérifier. [Sécurité](SECURITY.md) · [Données personnelles](PRIVACY.md)
 
 RustFlix est un client indépendant pour Windows x64. Il permet de rechercher des films et des séries dans Plex Discover, de les ajouter à la Watchlist du profil connecté et de lire les médias du serveur Plex. Un titre peut rejoindre la Watchlist même si le serveur ne le possède pas.
 
@@ -22,7 +24,7 @@ La version 0.5.7 facilite la reprise d’une série entre deux épisodes et amé
 
 Une seconde ouverture réutilise le lecteur de votre session Windows, y compris depuis la zone de notification. La lecture et les transferts continuent. Le mode de mesure isolé reste indépendant.
 
-Sur la [page de téléchargement](https://github.com/devnsanchez/RustFlix/releases/latest), vérifier la version proposée. Ce guide décrit la version candidate 1.0.0. Installer le MSI Windows x64 publié, puis ouvrir **RustFlix** depuis le menu Démarrer.
+La [page de téléchargement](https://github.com/devnsanchez/RustFlix/releases/latest) propose la dernière stable. Ce guide décrit la préversion 1.0.0 liée en début de page. Installer le MSI Windows x64 publié, puis ouvrir **RustFlix** depuis le menu Démarrer.
 
 RustFlix succède à Luma Plex. Depuis la version 0.5.1, le MSI installe `%LOCALAPPDATA%\Programs\RustFlix\RustFlix.exe` et recrée le raccourci du menu Démarrer. Lors de la mise à niveau, il reprend le démarrage Windows si la commande enregistrée correspond exactement à l’ancienne installation de `Luma Plex\Luma.exe`. Une commande personnalisée reste intacte. Pensez à repointer vos raccourcis personnels vers le nouveau fichier.
 
