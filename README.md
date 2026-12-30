@@ -1,12 +1,25 @@
-<img src="assets/rustflix.png" width="72" alt="Logo RustFlix">
+# RustFlix
 
-# RustFlix 1.0.0 pour Plex
+RustFlix est un **client Plex indépendant pour Windows x64**. Parcourez les films et séries de votre serveur Plex, reprenez un épisode là où vous l’avez arrêté et téléchargez les épisodes disponibles pour les regarder hors ligne.
+
+[Démarrer](#démarrer) · [Regarder une série](#regarder-une-série) · [Commandes du lecteur](#commandes-du-lecteur) · [Mode hors ligne](#hors-ligne-et-compte)
+
+![Saison 2 de Rivages dans RustFlix, avec la reprise du deuxième épisode à 15 min 41 s](docs/apercus/saison.png)
+
+*Dans la série fictive **Rivages**, le premier épisode est terminé. **Reprendre l’épisode 2** relance la lecture à 15 min 41 s. Le bouton à droite de la liste permet de télécharger la saison.*
+
+<details>
+<summary>Voir la saison dans une fenêtre étroite</summary>
+
+![Fiche de saison en fenêtre étroite avec recherche sur une deuxième ligne](docs/apercus/saison-compacte.png)
+
+</details>
+
+Pour lire vos médias, connectez votre compte Plex et sélectionnez un serveur auquel vous avez accès. **Mon serveur** limite la recherche à vos bibliothèques. **Tout Plex** permet aussi de trouver des titres à ajouter à la Watchlist, même si votre serveur ne les propose pas.
 
 > **[Préversion 1.0.0 pour Windows x64](https://github.com/devnsanchez/RustFlix/releases/tag/windows-0968f5cf57ebe69d8669c900404251d714be1cb9)** · Installateur non signé, réservé aux essais sur un profil de test. RustApps conserve la version stable 0.5.7. En cas d’alerte, gardez les protections de Windows actives.
 >
 > Les [essais sur Windows Server 2025 x64](https://github.com/devnsanchez/RustFlix/actions/runs/52739354223) ont validé l’installation neuve et la mise à niveau depuis la 0.5.7 avec données fictives. La reprise sur serveur distant et le décodage matériel restent à vérifier. [Sécurité](SECURITY.md) · [Données personnelles](PRIVACY.md)
-
-RustFlix est un client indépendant pour Windows x64. Il permet de rechercher des films et des séries dans Plex Discover, de les ajouter à la Watchlist du profil connecté et de lire les médias du serveur Plex. Un titre peut rejoindre la Watchlist même si le serveur ne le possède pas.
 
 L’application utilise Rust, egui, OpenGL et libmpv. Elle communique directement avec Plex et le serveur, sans navigateur intégré. Le serveur peut être distant et le moteur de lecture est inclus.
 
