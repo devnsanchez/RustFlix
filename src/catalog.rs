@@ -112,18 +112,61 @@ impl SeasonSummary {
     }
 }
 
-// Keep indices only. A refresh or Arc::make_mut changes the allocation, even
-// when the same season is reopened or its number of episodes stays identical.
+// Only cache short labels for a window of rows. A refresh or Arc::make_mut
+// invalidates the cache even if the same season has the same number of items.
+struct EpisodeLabels {
+    index: usize,
+    condensed: bool,
+    meta: String,
+    clock: String,
+    play_id: String,
+}
+
 #[derive(Default)]
 pub(super) struct SeasonCache {
     page: std::sync::Weak<Value>,
     summary: SeasonSummary,
+    labels: [Option<EpisodeLabels>; 32],
 }
 
 impl SeasonCache {
+    fn labels(&mut self, i: usize, item: &Value, compact: bool) -> &EpisodeLabels {
+        let slot = &mut self.labels[i % 32];
+        if slot
+            .as_ref()
+            .is_some_and(|s| s.index != i || s.condensed != compact)
+        {
+            *slot = None;
+        }
+        slot.get_or_insert_with(|| {
+            let number = item["episode"].as_u64().unwrap_or(i as u64 + 1);
+            let duration = num(item, "duration");
+            let clock = if in_progress(item) {
+                format!("{} / {}", clock(num(item, "offset")), clock(duration))
+            } else if duration > 0 {
+                clock(duration)
+            } else {
+                String::new()
+            };
+            let meta = if compact || clock.is_empty() {
+                format!("Épisode {number:02}")
+            } else {
+                format!("Épisode {number:02}   ·   {clock}")
+            };
+            EpisodeLabels {
+                index: i,
+                condensed: compact,
+                meta,
+                clock,
+                play_id: format!("play-{i}"),
+            }
+        })
+    }
+
     fn get(&mut self, data: &Arc<Value>, view: &View) -> SeasonSummary {
         debug_assert_eq!(view.mode, "season");
         if self.page.as_ptr() != Arc::as_ptr(data) {
+            self.labels = Default::default();
             let items = rows(&data["items"]);
             let watched = items.iter().filter(|m| m["watched"] == true).count();
             let resume = resume_index(items);
@@ -245,12 +288,21 @@ impl Luma {
             return;
         }
         let stage = r;
-        self.top(ui, area(stage.left(), stage.top(), stage.width(), 72.));
+        // Keep the scope picker, query and search action available at high DPI.
+        let bar_height = if !self.extra.local && stage.width() < 810. {
+            120.
+        } else {
+            72.
+        };
+        self.top(
+            ui,
+            area(stage.left(), stage.top(), stage.width(), bar_height),
+        );
         let offset = if self.error.is_empty() { 0. } else { 63. };
         if offset > 0. {
             let banner = area(
                 stage.left() + 22.,
-                stage.top() + 70.,
+                stage.top() + bar_height - 2.,
                 stage.width() - 44.,
                 54.,
             );
@@ -276,9 +328,9 @@ impl Luma {
         }
         let mut content = area(
             stage.left(),
-            stage.top() + 72. + offset,
+            stage.top() + bar_height + offset,
             stage.width(),
-            stage.height() - 72. - offset - bottom,
+            stage.height() - bar_height - offset - bottom,
         );
         if downloads {
             // Only completed files scroll. Keep progress and cancellation
@@ -855,10 +907,26 @@ impl Luma {
         } + 18.;
         let space = banner.right() - x - 20.;
         let y = banner.bottom() - 107.;
-        label(ui, pos2(x, y), "Reprendre la lecture", 12., true, ACCENT);
-        clipped(ui, area(x, y + 9., space, 36.), &title(m), 22., true, FG, 1);
+        let resume = in_progress(m);
+        let heading = if resume {
+            "En cours"
+        } else if m["kind"] == "episode" {
+            "À suivre"
+        } else {
+            "À découvrir"
+        };
+        label(ui, pos2(x, y), heading, 12., true, ACCENT);
+        clipped(
+            ui,
+            area(x, y + 9., space, 36.),
+            &crate::queue::format_title(m, true),
+            22.,
+            true,
+            FG,
+            1,
+        );
         let offset = num(m, "offset");
-        let text = if offset > 0 {
+        let text = if resume {
             format!("Reprendre à {}", clock(offset))
         } else {
             "Lecture".to_string()
@@ -1041,40 +1109,79 @@ impl Luma {
         }
         // Darken the entire text column, including the last word on white artwork.
         let x = r.left() + 28.;
-        let text_width = (r.width() * 0.62).min(660.);
+        let text_width = (r.width() * 0.62).clamp(380., 660.).min(r.width() - 56.);
         let end = (x + text_width + 8.).min(r.right());
         let veil = Color32::from_black_alpha(154);
         ui.painter().rect_filled(r.with_max_x(end), 0, veil);
         gradient(ui, r.with_min_x(end), veil, Color32::TRANSPARENT, false);
         let y = r.top() + if compact { 14. } else { 22. };
+        let progress = summary.status(items.len());
+        let has_episode = highlighted.is_some() && !value(item, "title").trim().is_empty();
+        let (context, title) = if has_episode {
+            (self.view.title.as_str(), value(item, "title"))
+        } else {
+            (progress.as_str(), self.view.title.as_str())
+        };
         clipped(
             ui,
-            area(x, y, text_width, 44.),
-            &self.view.title,
-            if compact { 24. } else { 32. },
+            area(x, y, text_width, 20.),
+            context,
+            14.,
+            true,
+            ACCENT,
+            1,
+        );
+        clipped(
+            ui,
+            area(x, y + 21., text_width, if compact { 32. } else { 48. }),
+            title,
+            if compact { 23. } else { 34. },
             true,
             FG,
             1,
         );
-        let progress = summary.status(items.len());
-        label(ui, pos2(x, y + 55.), &progress, 14., true, ACCENT);
-        if summary.watched > 0 {
-            progress_track(
-                ui,
-                area(x, y + 69., text_width.min(320.), PROGRESS_HEIGHT),
-                summary.watched as f32 / items.len() as f32,
-                HOVER,
+        let track_y = y + if compact { 63. } else { 81. };
+        if summary.resume.is_some() {
+            let offset = num(item, "offset");
+            let duration = num(item, "duration");
+            let track = area(
+                x,
+                track_y,
+                (text_width - 175.).clamp(96., 270.),
+                PROGRESS_HEIGHT,
             );
+            progress_track(ui, track, offset as f32 / duration as f32, LINE);
+            clipped(
+                ui,
+                area(
+                    track.right() + 12.,
+                    track.center().y - 11.,
+                    text_width - track.width() - 12.,
+                    22.,
+                ),
+                &format!("{} / {}", clock(offset), clock(duration)),
+                14.,
+                true,
+                FG,
+                1,
+            );
+        } else if has_episode {
+            label(ui, pos2(x, track_y + 2.), &progress, 14., false, PALE);
         }
         if !compact {
             clipped(
                 ui,
-                area(x, y + 84., text_width, 42.),
+                area(
+                    x,
+                    y + if highlighted.is_some() { 95. } else { 79. },
+                    text_width,
+                    40.,
+                ),
                 value(item, "summary"),
                 14.,
                 false,
                 FG,
-                2,
+                if highlighted.is_some() { 1 } else { 2 },
             );
         }
         let action_y = r.bottom() - 56.;
@@ -1176,22 +1283,14 @@ impl Luma {
             }
             progress(ui, thumb, m);
 
-            let duration = num(m, "duration");
-            let offset = num(m, "offset");
             let resume = in_progress(m);
-            let number = m["episode"].as_u64().unwrap_or(i as u64 + 1);
-            let mut meta = format!("Épisode {number:02}");
-            if resume && !compact {
-                meta.push_str(&format!("   ·   {} / {}", clock(offset), clock(duration)));
-            } else if duration > 0 && !compact {
-                meta.push_str(&format!("   ·   {}", clock(duration)));
-            }
+            let labels = self.season_cache.labels(i, m, compact);
             let x = thumb.right() + 18.;
             let line = |y, h| area(x, row.top() + y, details.right() - x - 8., h);
             clipped(
                 ui,
                 line(9., 22.),
-                &meta,
+                &labels.meta,
                 13.,
                 resume,
                 if resume { ACCENT } else { DIM },
@@ -1206,30 +1305,23 @@ impl Luma {
                 if over { ACCENT } else { FG },
                 1,
             );
-            let timing;
-            let extra = if compact && duration > 0 {
-                timing = if resume {
-                    format!("{} / {}", clock(offset), clock(duration))
-                } else {
-                    clock(duration)
-                };
-                timing.as_str()
+            let extra = if compact && !labels.clock.is_empty() {
+                labels.clock.as_str()
             } else {
                 value(m, "summary")
             };
             clipped(ui, line(61., 24.), extra, 14., false, DIM, 1);
-            if open.clicked() {
-                self.open(next_view(m), true);
-            }
             if button(
                 ui,
                 play,
-                &format!("play-{i}"),
+                &labels.play_id,
                 if resume { "Reprendre" } else { "Lire" },
                 if compact { "" } else { PLAY },
                 false,
             ) {
                 self.start_queue(Queue::from_season(&self.view, data, m));
+            } else if open.clicked() {
+                self.open(next_view(m), true);
             }
         }
     }
@@ -1237,12 +1329,12 @@ impl Luma {
     fn grid_ui(&mut self, ui: &mut Ui, data: &Arc<Value>) {
         let items = rows(&data["items"]);
         let season = self.view.mode == "season" && !items.is_empty();
-        let (current, playable) = if season {
+        let (current, playable, watched) = if season {
             let summary = self.season_cache.get(data, &self.view);
             self.season_heading(ui, data, summary);
-            (summary.highlighted(), summary.playable)
+            (summary.highlighted(), summary.playable, summary.watched)
         } else {
-            (None, Queue::offered(&self.view, items))
+            (None, Queue::offered(&self.view, items), 0)
         };
         let stacked = season && ui.available_width() < 780.;
         let height = if stacked { 109. } else { 69. };
@@ -1321,6 +1413,9 @@ impl Luma {
             let total = items.len();
             let label = if total == 1 {
                 "1 épisode".to_owned()
+            } else if watched > 0 && current.is_some() && header.width() > 195. {
+                let suffix = if watched == 1 { "vu" } else { "vus" };
+                format!("{total} épisodes   ·   {watched} {suffix}")
             } else {
                 format!("{total} épisodes")
             };
@@ -1747,8 +1842,19 @@ mod tests {
             (Some(0), 1, Some(0))
         );
         assert!(first.playable);
+        assert_eq!(
+            cache.labels(0, &page["items"][0], true).clock,
+            "0:00 / 0:01"
+        );
+        assert!(
+            cache
+                .labels(0, &page["items"][0], false)
+                .meta
+                .contains("0:00 / 0:01")
+        );
         Arc::make_mut(&mut page)["items"][0]["offset"] = 0.into();
         assert_eq!(cache.get(&page, &view).resume, None);
+        assert_eq!(cache.labels(0, &page["items"][0], true).clock, "0:01");
         let next = Arc::new(json!({"items":[{"kind":"season"},{"kind":"episode"}]}));
         drop(page);
         assert!(cache.page.upgrade().is_none());

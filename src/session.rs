@@ -187,17 +187,76 @@ pub fn file(
     playback: &mut Playback<'_>,
 ) -> Result<bool, String> {
     let relay = offline::LocalStream::open(root, &entry.id)?;
-    let mut at = entry.offset;
-    let finished = playback.play(
-        relay.url(),
-        &entry.title,
-        entry.offset,
-        options,
-        None,
-        |_, pos, _| at = pos,
-    )?;
-    offline::set_offset(root, &entry.id, if finished { 0 } else { at })?;
-    Ok(finished)
+    checkpointed(
+        entry.duration,
+        |progress| {
+            playback.play(
+                relay.url(),
+                &entry.title,
+                entry.offset,
+                options,
+                None,
+                progress,
+            )
+        },
+        |pos| offline::set_offset(root, &entry.id, pos),
+    )
+}
+
+// Keep disk writes and protected manifest updates off the playback thread.
+// At most one checkpoint can wait behind a slow write. The final position
+// always wins, even after a backward seek or a decoder error.
+fn checkpointed(
+    duration: u64,
+    run: impl FnOnce(&mut dyn FnMut(&str, u64, u64)) -> ResultPlay,
+    mut save: impl FnMut(u64) -> Result<(), String> + Send,
+) -> ResultPlay {
+    let (outcome, saved, final_pos) = thread::scope(|scope| {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let writer = scope.spawn(|| {
+            let mut saved = None;
+            for pos in rx {
+                if saved != Some(pos) && save(pos).is_ok() {
+                    saved = Some(pos);
+                }
+            }
+            saved
+        });
+        let mut last = None;
+        let mut recovery = None;
+        let mut sent = 0u64;
+        let outcome = run(&mut |state, pos, _| {
+            if duration > 0 && pos >= duration {
+                return;
+            }
+            last = Some(pos);
+            if pos > 0 {
+                recovery = last;
+            }
+            if pos > 0
+                && pos != sent
+                && (state == "paused" || pos.abs_diff(sent) >= 30_000)
+                && tx.try_send(pos).is_ok()
+            {
+                sent = pos;
+            }
+        });
+        drop(tx);
+        let saved = writer.join().unwrap_or(None);
+        let final_pos = match outcome {
+            Ok(true) => Some(0),
+            Ok(false) => last,
+            // Some decoders report zero while unwinding a broken stream.
+            Err(_) => recovery,
+        };
+        (outcome, saved, final_pos)
+    });
+    if let Some(pos) = final_pos
+        && saved != Some(pos)
+    {
+        save(pos)?;
+    }
+    outcome
 }
 pub fn live(
     s: Server,
@@ -223,6 +282,95 @@ pub fn live(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn offline_failure_keeps_progress_without_marking_the_title_finished() {
+        let mut saved = vec![];
+        let result = checkpointed(
+            120_000,
+            |report| {
+                report("playing", 34_000, 120_000);
+                report("playing", 38_000, 120_000);
+                report("stopped", 38_500, 120_000);
+                Err("Lecture interrompue".into())
+            },
+            |at| {
+                saved.push(at);
+                Ok(())
+            },
+        );
+        assert_eq!(result, Err("Lecture interrompue".into()));
+        assert_eq!(saved, [34_000, 38_500]);
+        let result = checkpointed(120_000, |_| Err("Ouverture".into()), |_| panic!());
+        assert_eq!(result, Err("Ouverture".into()));
+    }
+
+    #[test]
+    fn a_zero_on_decoder_failure_cannot_erase_the_last_known_position() {
+        for (result, expected) in [(Err("Interruption".into()), 23_500), (Ok(false), 0)] {
+            let mut saved = Vec::new();
+            let outcome = checkpointed(
+                60_000,
+                |report| {
+                    report("playing", 23_500, 60_000);
+                    report("stopped", 0, 60_000);
+                    result.clone()
+                },
+                |at| {
+                    saved.push(at);
+                    Ok(())
+                },
+            );
+            assert_eq!(outcome, result);
+            assert_eq!(saved, [expected]);
+        }
+    }
+
+    #[test]
+    fn offline_checkpoints_follow_pauses_seeks_and_real_completion() {
+        for (finished, expected) in [(true, 0), (false, 4_000)] {
+            let mut saved = vec![];
+            let result = checkpointed(
+                40_000,
+                |report| {
+                    report("paused", 18_000, 40_000);
+                    report("paused", 18_000, 40_000);
+                    report("playing", 4_000, 40_000);
+                    report("stopped", 40_000, 40_000);
+                    Ok(finished)
+                },
+                |at| {
+                    saved.push(at);
+                    Ok(())
+                },
+            );
+            assert_eq!(result, Ok(finished));
+            assert_eq!(saved, [18_000, expected]);
+        }
+    }
+
+    #[test]
+    fn offline_checkpoint_retries_storage_failure_on_stop() {
+        let mut writes = 0;
+        let result = checkpointed(
+            60_000,
+            |report| {
+                report("playing", 34_000, 60_000);
+                Ok(false)
+            },
+            |at| {
+                assert_eq!(at, 34_000);
+                writes += 1;
+                if writes == 1 {
+                    Err("Support indisponible".into())
+                } else {
+                    Ok(())
+                }
+            },
+        );
+        assert_eq!(result, Ok(false));
+        assert_eq!(writes, 2);
+    }
+
     #[test]
     fn multipart_resume() {
         for (ms, expected) in [

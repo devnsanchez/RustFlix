@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64">
+<defs><linearGradient id="luma-0" x1=".2" y1="0" x2=".7" y2="1"><stop stop-color="#F93049"/><stop offset="1" stop-color="#AA113F"/></linearGradient><linearGradient id="luma-1" x1=".2" y1="0" x2=".7" y2="1"><stop stop-color="#FF846C"/><stop offset="1" stop-color="#F93049"/></linearGradient><linearGradient id="luma-2" x1=".2" y1="0" x2=".7" y2="1"><stop stop-color="#FF846C"/><stop offset="1" stop-color="#F93049"/></linearGradient></defs>
+<path fill="url(#luma-0)" fill-rule="evenodd" d="M8 9Q8 1 16 5L56 27Q63 31 56 37L16 59Q8 63 8 55ZM21 22V42L40 32Z"/>
+<path fill="url(#luma-1)" fill-rule="evenodd" d="M8 9Q8 1 16 5L56 27Q60 29 59 33L21 54V42L40 32 8 15Z"/>
+<path fill="url(#luma-2)" fill-rule="evenodd" d="M8 9Q8 1 16 5L21 8V54L16 59Q8 63 8 55Z"/>
+</svg>

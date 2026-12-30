@@ -1,4 +1,8 @@
-RustFlix 0.5.8   •   Client indépendant pour Plex   •   Windows x64
+RustFlix 1.0.0   •   Client indépendant pour Plex   •   Windows x64
+
+Version candidate. Essais sur poste réel et diffusion de la 1.0 en attente.
+La saison affiche l’épisode à reprendre et sa position. En lecture locale,
+la position est enregistrée en arrière-plan et à la pause.
 
 Windows protège les nouveaux téléchargements sous ton compte utilisateur.
 Les anciennes copies restent en clair. Dans Réglages, Déconnexion propose

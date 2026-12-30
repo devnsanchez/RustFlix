@@ -464,3 +464,45 @@ fn visual_check() {
     )
     .unwrap();
 }
+
+#[test]
+fn narrow_season_preserves_search_and_correct_episode_time() {
+    let ctx = Context::default();
+    let mut app = sample(&ctx);
+    app.view = View::new("season", "Rivages — Saison 2").with_id("12");
+    app.data = Arc::new(season());
+    for scale in [1., 1.25, 1.5, 1.75, 2.] {
+        for width in [640., 820., 980., 1280.] {
+            let mut input = RawInput {
+                screen_rect: Some(area(0., 0., width, 640.)),
+                ..Default::default()
+            };
+            input
+                .viewports
+                .get_mut(&ViewportId::ROOT)
+                .unwrap()
+                .native_pixels_per_point = Some(scale);
+            let output = ctx.run(input, |ctx| {
+                CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                    app.catalog(ui, ui.max_rect());
+                    let rect = |id| ctx.read_response(ui.make_persistent_id(id)).unwrap().rect;
+                    let scope = rect("search-scope");
+                    let search = rect("Rechercher");
+                    assert!(search.left() - scope.right() > 84.);
+                    assert!(!search.intersects(rect("Téléchargements")));
+                    assert!(!search.intersects(rect("Changer de profil")));
+                });
+            });
+            assert_eq!(output.pixels_per_point, scale);
+            for label in ["La carte oubliée", "15:41 / 45:19", "Reprendre l’épisode 2"] {
+                assert!(
+                    output
+                        .shapes
+                        .iter()
+                        .any(|s| matches!(&s.shape, Shape::Text(t)
+                    if t.galley.text() == label && !t.galley.elided && t.pos.y < 300.))
+                );
+            }
+        }
+    }
+}

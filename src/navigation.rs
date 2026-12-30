@@ -196,7 +196,7 @@ impl Luma {
 
     pub(super) fn top(&mut self, ui: &mut Ui, r: Rect) {
         ui.painter().rect_filled(r, 0, BAR);
-        let y = r.center().y - 20.;
+        let y = r.top() + 16.;
         let compact = r.width() < 980.;
         let margin = if compact { 14. } else { 28. };
         let mut x = r.left() + margin;
@@ -297,7 +297,12 @@ impl Luma {
             }
             end -= 38.;
         }
-        let width = (end - x).min(460.);
-        self.search_field(ui, area(end - width, y, width, 40.));
+        let search = if r.height() > 72. {
+            area(r.left() + margin, y + 48., r.width() - 2. * margin, 40.)
+        } else {
+            let width = (end - x).min(460.);
+            area(end - width, y, width, 40.)
+        };
+        self.search_field(ui, search);
     }
 }
