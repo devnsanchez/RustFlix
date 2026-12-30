@@ -17,15 +17,19 @@ RustFlix est un **client Plex indépendant pour Windows x64**. Parcourez les fil
 
 Pour lire vos médias, connectez votre compte Plex et sélectionnez un serveur auquel vous avez accès. **Mon serveur** limite la recherche à vos bibliothèques. **Tout Plex** permet aussi de trouver des titres à ajouter à la Watchlist, même si votre serveur ne les propose pas.
 
-> **[Version stable 1.0.0 pour Windows x64](https://github.com/devnsanchez/RustFlix/releases/tag/windows-0968f5cf57ebe69d8669c900404251d714be1cb9)** · Installateur non signé. Dans RustApps 1.2.15, choisissez **Installer** ou **Mettre à jour**. Pour une installation manuelle, vérifiez le SHA-256 indiqué sur la page de téléchargement. En cas d’alerte, arrêtez l’installation et gardez les protections Windows actives.
+> **[Version stable 1.1.1 pour Windows x64](https://github.com/devnsanchez/RustFlix/releases/tag/windows-4098fe4d684a0ba1c5cf9072c502ab3728d21eb0)** · Installateur non signé. Les anciennes versions de RustApps peuvent détecter cette mise à jour et refuser le nouveau MSI. Pour une installation manuelle, vérifiez le SHA-256 indiqué sur la page de téléchargement. En cas d’alerte, arrêtez l’installation et gardez les protections Windows actives.
 >
-> Les [essais sur Windows Server 2025 x64](https://github.com/devnsanchez/RustFlix/actions/runs/52739354223) ont validé l’installation neuve et la mise à niveau depuis la 0.5.7 avec données fictives. La reprise sur serveur distant et le décodage matériel restent à vérifier. [Sécurité](SECURITY.md) · [Données personnelles](PRIVACY.md)
+> Les [essais sur Windows Server 2025 x64](https://github.com/devnsanchez/RustFlix/actions/runs/52773810744) ont validé l’installation neuve et la mise à niveau depuis la 1.0.0 avec conservation d’un profil fictif. La reprise sur serveur distant et le décodage matériel restent à vérifier. [Sécurité](SECURITY.md) · [Données personnelles](PRIVACY.md)
 
 L’application utilise Rust, egui, OpenGL et libmpv. Elle communique directement avec Plex et le serveur, sans navigateur intégré. Le serveur peut être distant et le moteur de lecture est inclus.
 
 La barre de titre, le catalogue et les commandes de lecture reprennent le fond graphite et les commandes bleu clair de la suite. Le logo garde son rouge.
 
-### Nouveautés de la version 1.0.0
+### Nouveautés de la version 1.1.1
+
+La page [Recommandations](#recommandations) propose des films et des séries même si votre serveur ne les possède pas. Les huit Top 10 se parcourent sur une seule page verticale. Les classements se mettent à jour toutes les 30 minutes sans déplacer la page.
+
+### Version 1.0.0
 
 La fiche de saison affiche en priorité le titre de l’épisode à reprendre et la position de lecture. En fenêtre étroite, la recherche passe sous les commandes. Une mémoire tampon de 32 lignes évite de recalculer les durées des épisodes visibles.
 
@@ -41,7 +45,7 @@ Installez le [MSI Windows x64](https://github.com/devnsanchez/RustFlix/releases/
 
 RustFlix succède à Luma Plex. Depuis la version 0.5.1, le MSI installe `%LOCALAPPDATA%\Programs\RustFlix\RustFlix.exe` et recrée le raccourci du menu Démarrer. Lors de la mise à niveau, il reprend le démarrage Windows si la commande enregistrée correspond exactement à l’ancienne installation de `Luma Plex\Luma.exe`. Une commande personnalisée reste intacte. Pensez à repointer vos raccourcis personnels vers le nouveau fichier.
 
-Les profils, réglages et téléchargements conservent leurs emplacements. L’identifiant RustPilot reste `luma`. Le MSI de la version 1.0.0 est `RustPilot-luma-1.0.0-windows-x64.msi`.
+Les profils, réglages et téléchargements conservent leurs emplacements. L’identifiant RustPilot reste `luma`. Le MSI de la version 1.1.1 est `RustPilot-luma-1.1.1-windows-x64.msi`.
 
 1. Si nécessaire, cliquer sur **Associer mon compte** puis scanner le QR code ou saisir le code sur [plex.tv/link](https://plex.tv/link) depuis un téléphone. La page d’autorisation de Plex est la seule étape qui requiert un navigateur sur l’un des appareils.
 2. Choisir le profil Plex Home. Pour ouvrir directement un profil protégé aux prochains démarrages, saisir son PIN, cocher **Mémoriser mon choix** et valider. Toute personne utilisant cette session Windows pourra alors ouvrir ce profil sans PIN.
