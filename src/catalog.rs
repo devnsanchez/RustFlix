@@ -242,6 +242,12 @@ pub(super) fn navigation(
     };
     let watchlist = (!local).then_some(("watchlist", "", "Watchlist", watchlist_ui::BOOKMARK));
     home.into_iter()
+        .chain((!local && info["profileRestricted"] != true).then_some((
+            "recommendations",
+            "",
+            "Recommandations",
+            VIDEO,
+        )))
         .chain(watchlist)
         .chain(sections)
         .chain([last])
@@ -289,7 +295,12 @@ impl Luma {
         }
         let stage = r;
         // Keep the scope picker, query and search action available at high DPI.
-        let bar_height = if !self.extra.local && stage.width() < 810. {
+        let search_breakpoint = if self.info["profileRestricted"] == true {
+            810.
+        } else {
+            1000.
+        };
+        let bar_height = if !self.extra.local && stage.width() < search_breakpoint {
             120.
         } else {
             72.
@@ -298,6 +309,9 @@ impl Luma {
             ui,
             area(stage.left(), stage.top(), stage.width(), bar_height),
         );
+        if self.screen == Screen::Library && self.view.mode == "recommendations" {
+            self.schedule_recommendations(ui.ctx());
+        }
         let offset = if self.error.is_empty() { 0. } else { 63. };
         if offset > 0. {
             let banner = area(
@@ -354,6 +368,8 @@ impl Luma {
                     "Chargement de la Watchlist Plex…"
                 } else if self.view.mode == "discover" {
                     "Recherche dans le catalogue Plex…"
+                } else if self.view.mode == "recommendations" {
+                    "Chargement des recommandations de JustWatch France…"
                 } else {
                     "Chargement de la bibliothèque…"
                 },
@@ -392,6 +408,10 @@ impl Luma {
                     }
                 } else if let Some(item) = detail {
                     self.plex_detail(ui, item);
+                } else if self.view.mode == "recommendations" {
+                    self.recommendations_ui(ui, &data);
+                } else if self.view.mode == "recommendation" {
+                    self.recommendation_detail(ui, &data);
                 } else if self.view.mode == "home" {
                     self.home_ui(ui, &data);
                 } else if matches!(self.view.mode, "detail" | "file") {

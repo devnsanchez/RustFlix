@@ -51,6 +51,7 @@ pub struct Account {
     selected: Option<String>,
     pub profile_id: Option<u64>,
     pub profile_protected: bool,
+    pub profile_restricted: bool,
     pub profile_remembered: bool,
     pin: Option<Pending>,
     #[cfg(test)]
@@ -80,6 +81,8 @@ struct Profile {
     title: String,
     #[serde(rename = "@protected")]
     protected: bool,
+    #[serde(default, rename = "@restricted")]
+    restricted: bool,
 }
 
 #[derive(Deserialize)]
@@ -94,6 +97,8 @@ struct Switched {
     id: u64,
     #[serde(rename = "@authenticationToken")]
     token: String,
+    #[serde(default, rename = "@restricted")]
+    restricted: bool,
 }
 
 impl Profile {
@@ -110,6 +115,11 @@ impl Profile {
         }
         Ok(())
     }
+}
+
+fn restricted(user: &Value) -> bool {
+    let flag = &user["restricted"];
+    flag == true || flag == 1 || flag == "1" || flag == "true"
 }
 
 // Only skip switching when Plex explicitly confirms a single, unprotected
@@ -129,6 +139,7 @@ fn standalone(user: &Value) -> Option<Profile> {
         id: user["id"].as_u64()?,
         title: title.into(),
         protected: false,
+        restricted: restricted(user),
     })
 }
 
@@ -137,12 +148,12 @@ fn xml<T: DeserializeOwned>(response: impl Read) -> Result<T, String> {
         .map_err(|_| INVALID_PROFILE.to_owned())
 }
 
-fn switched(response: impl Read, id: u64) -> Result<String, String> {
+fn switched(response: impl Read, id: u64) -> Result<Switched, String> {
     let session: Switched = xml(response)?;
     if session.id != id || session.token.trim().is_empty() {
         return Err(INVALID_PROFILE.into());
     }
-    Ok(session.token)
+    Ok(session)
 }
 
 fn delete(entry: Entry) -> Result<(), String> {
@@ -225,6 +236,7 @@ impl Account {
             selected: None,
             profile_id: None,
             profile_protected: false,
+            profile_restricted: false,
             profile_remembered: false,
             pin: None,
             #[cfg(test)]
@@ -253,7 +265,16 @@ impl Account {
         self.selected = None;
         self.profile_id = None;
         self.profile_protected = false;
+        self.profile_restricted = false;
         self.profile_remembered = false;
+    }
+    // PIN protection and content restrictions are independent. Refresh both
+    // from Plex on every switch or resume, without persisting either flag.
+    fn select_profile(&mut self, user: &Profile, token: String, restricted: bool) {
+        self.selected = Some(token);
+        self.profile_id = Some(user.id);
+        self.profile_protected = user.protected;
+        self.profile_restricted = user.restricted || restricted;
     }
     pub fn paired_locally(&self) -> bool {
         self.credential()
@@ -297,16 +318,14 @@ impl Account {
         };
         if let Some(saved) = saved
             && account["id"] == saved.account
-            && users.iter().any(|u| u.id == saved.profile && u.protected)
+            && let Some(user) = users.iter().find(|u| u.id == saved.profile && u.protected)
             && !saved.token.trim().is_empty()
             && let Some(identity) = self.resume_request(USER, &saved.token)?
             && identity["id"] == saved.profile
             && let Some(list) = self.resume_request(RESOURCES, &saved.token)?
         {
             let servers = Resource::from_response(&list)?;
-            self.selected = Some(saved.token);
-            self.profile_id = Some(saved.profile);
-            self.profile_protected = true;
+            self.select_profile(user, saved.token, restricted(&identity));
             self.profile_remembered = true;
             return Ok(Access::Servers(servers));
         }
@@ -430,8 +449,7 @@ impl Account {
         user.validate_pin(pin)?;
         if standalone {
             delete(self.profile_credential()?)?;
-            self.selected.clone_from(&self.token);
-            self.profile_id = Some(user.id);
+            self.select_profile(user, self.token.clone().ok_or(INVALID_PROFILE)?, false);
             return Ok(());
         }
         let reply = self.switch_request(user.id, pin)?.send();
@@ -441,13 +459,13 @@ impl Account {
         {
             return Err(REJECTED.into());
         }
-        let token = switched(server::checked(reply)?, user.id)?;
+        let session = switched(server::checked(reply)?, user.id)?;
         let entry = self.profile_credential()?;
         if remember && user.protected {
             let saved = SavedProfile {
                 account: account["id"].as_u64().ok_or(INVALID_PROFILE)?,
                 profile: user.id,
-                token: token.clone(),
+                token: session.token.clone(),
             };
             let data = serde_json::to_string(&saved).map_err(|_| VAULT_ERROR)?;
             entry.set_password(&data).map_err(|_| VAULT_ERROR)?;
@@ -455,9 +473,7 @@ impl Account {
         } else {
             delete(entry)?;
         }
-        self.selected = Some(token);
-        self.profile_id = Some(user.id);
-        self.profile_protected = user.protected;
+        self.select_profile(user, session.token, session.restricted);
         Ok(())
     }
 
@@ -513,6 +529,7 @@ mod tests {
             selected: None,
             profile_id: None,
             profile_protected: false,
+            profile_restricted: false,
             profile_remembered: false,
             pin: None,
             test_base: None,
@@ -621,9 +638,40 @@ mod tests {
     }
 
     #[test]
+    fn content_restrictions_follow_the_selected_profile_independently_of_pin() {
+        let data = br#"<MediaContainer>
+            <User id="17" title="Studio" protected="0" restricted="1"/>
+            <User id="18" title="Salon" protected="1"/>
+        </MediaContainer>"#;
+        let home: Home = xml(data.as_slice()).unwrap();
+        let mut account = test_account();
+        account.select_profile(&home.users[0], "fixture".into(), false);
+        assert!(account.profile_restricted);
+        assert!(!account.profile_protected);
+        assert_eq!(
+            home.users[0].descriptor(),
+            json!({"id":"17","title":"Studio","protected":false})
+        );
+        account.lock_profile();
+        assert!(!account.profile_restricted);
+        account.select_profile(&home.users[1], "fixture".into(), false);
+        assert!(!account.profile_restricted);
+        assert!(account.profile_protected);
+        let solo = json!({"id":19,"title":"Solo","home":false,"protected":false,"restricted":true});
+        assert!(standalone(&solo).unwrap().restricted);
+        let identity = json!({"id":18,"restricted":1});
+        account.select_profile(&home.users[1], "fixture".into(), restricted(&identity));
+        assert!(account.profile_restricted);
+    }
+
+    #[test]
     fn switch_requires_the_requested_identity_and_a_fresh_token() {
         let data = br#"<user id="18" authenticationToken="profileToken"/>"#;
-        assert_eq!(switched(data.as_slice(), 18).unwrap(), "profileToken");
+        let session = switched(data.as_slice(), 18).unwrap();
+        assert_eq!(session.token, "profileToken");
+        assert!(!session.restricted);
+        let limited = br#"<user id="18" restricted="1" authenticationToken="fixture"/>"#;
+        assert!(switched(limited.as_slice(), 18).unwrap().restricted);
         assert!(switched(data.as_slice(), 17).is_err());
         assert!(switched(br#"<user id="18"/>"#.as_slice(), 18).is_err());
         assert!(switched(br#"<user id="18" authenticationToken=""/>"#.as_slice(), 18).is_err());

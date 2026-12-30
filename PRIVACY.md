@@ -10,6 +10,10 @@ Dans Mes téléchargements, supprimez les copies dont vous n’avez plus besoin.
 
 ## Connexions
 
+À l’ouverture de **Recommandations** et lors de son actualisation, RustFlix demande les tendances françaises à `apis.justwatch.com` et les affiches visibles à `images.justwatch.com`. Les actualisations automatiques ont lieu uniquement quand vous consultez la page. Ces services voient votre adresse IP et les ressources demandées. RustFlix ne leur envoie aucun identifiant Plex, titre de votre bibliothèque ni historique de lecture. La sélection reste en mémoire pendant la session.
+
+Quand vous ouvrez une fiche, RustFlix envoie à Plex Discover l’identifiant public IMDb ou TMDB du titre pour trouver sa correspondance. Seul un choix explicite modifie votre Watchlist. [Confidentialité de JustWatch](https://support.justwatch.com/article/privacy-policy)
+
 Les vérifications de version et les téléchargements peuvent transmettre au service de distribution votre adresse IP, le nom de l’application et la ressource demandée. Utilisez les réglages de mises à jour pour contrôler les vérifications disponibles. Les services tiers appliquent aussi leurs propres règles.
 Consultez la [documentation du service](https://developer.plex.tv/).
 

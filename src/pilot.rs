@@ -91,6 +91,7 @@ fn view_for(action: &str, a: &Value) -> Result<View, String> {
         "recent-shows" => ("recent-shows", "Séries récemment ajoutées"),
         "resume" => ("resume", "Reprendre"),
         "watchlist" => ("watchlist", "Watchlist Plex"),
+        "recommendations" => ("recommendations", "Recommandations"),
         "playlists" => ("playlists", "Listes de lecture"),
         "tv" => ("tv", "TV en direct"),
         "sessions" => ("sessions", "Activité"),
@@ -123,13 +124,23 @@ fn view_for(action: &str, a: &Value) -> Result<View, String> {
             return Err("Tri de bibliothèque inconnu.".into());
         }
         "guide" if !features::code(term) => return Err("Clé de chaîne invalide.".into()),
-        "guide" | "search" | "discover" | "section" => (),
+        "recommendations"
+            if !matches!(term, "" | "popular" | "rankings")
+                && crate::recommendations::platform(term).is_none() =>
+        {
+            return Err("Sélection ou plateforme inconnue.".into());
+        }
+        "guide" | "search" | "discover" | "section" | "recommendations" => (),
         _ if !term.is_empty() => return Err("Filtre non disponible pour cette vue.".into()),
         _ => (),
     }
     let start = integer(a, "start", 0)?;
     if !valid_page_start(mode, start)
-        || (start != 0 && matches!(mode, "season" | "home" | "tv" | "detail" | "file"))
+        || (start != 0
+            && matches!(
+                mode,
+                "season" | "home" | "tv" | "detail" | "file" | "recommendations"
+            ))
     {
         return Err("Décalage non valide pour cette vue.".into());
     }
@@ -271,7 +282,7 @@ impl Luma {
         if a.get("group").is_some() {
             return Err("group est réservé à l’accueil.".into());
         }
-        if matches!(self.view.mode, "file" | "detail") {
+        if matches!(self.view.mode, "file" | "detail" | "recommendation") {
             let mut item = self.data.as_ref().clone();
             if let Some(o) = item.as_object_mut() {
                 for key in ["art", "thumb", "still"] {
@@ -476,7 +487,10 @@ impl Luma {
         if !self.playing.is_empty() || self.loading || self.data.is_null() || self.extra.editing {
             return Err("Lecture, opération ou chargement en cours, ou page indisponible.".into());
         }
-        if matches!(self.view.mode, "watchlist" | "discover") {
+        if matches!(
+            self.view.mode,
+            "watchlist" | "discover" | "recommendations" | "recommendation"
+        ) {
             return Err("Ouvrez d’abord le titre sur le serveur avec catalog.select.".into());
         }
         let id = value(a, "id");
@@ -551,6 +565,9 @@ impl Luma {
         match action {
             "catalog.open" | "catalog.search" => {
                 let view = view_for(action, a)?;
+                if view.mode == "recommendations" && self.info["profileRestricted"] == true {
+                    return Err("Recommandations indisponibles pour ce profil.".into());
+                }
                 if matches!(view.mode, "offline" | "file") {
                     if self.extra.root.is_none() {
                         return Err(self.download_problem().into());
@@ -563,7 +580,11 @@ impl Luma {
             "catalog.select" => {
                 let id = value(a, "id");
                 let item = self.item(id)?;
-                if matches!(self.view.mode, "watchlist" | "discover") {
+                if self.view.mode == "recommendations" {
+                    self.open_recommendation(&item);
+                } else if self.view.mode == "recommendation" {
+                    self.open_recommendation_copy(&item)?;
+                } else if matches!(self.view.mode, "watchlist" | "discover") {
                     self.select_watchlist(id)?;
                 } else if self.view.mode == "tv" {
                     self.open(View::new("channels", title(&item)).with_id(id), true);
@@ -978,7 +999,14 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(
                 names,
-                ["Accueil", "Watchlist", "Films", "Séries", "Historique"]
+                [
+                    "Accueil",
+                    "Recommandations",
+                    "Watchlist",
+                    "Films",
+                    "Séries",
+                    "Historique"
+                ]
             );
             let page = app.pilot_request("catalog.page", &json!({}), ctx).unwrap();
             assert_eq!(page["recentMovies"]["items"][0]["kind"], "movie");
@@ -991,8 +1019,8 @@ mod tests {
             assert_eq!((app.view.mode, app.view.id.as_str()), ("children", "44"));
             app.info = json!({"sections":[{"id":"9","kind":"artist","title":"Concerts"}]});
             let state = app.pilot_request("state", &json!({}), ctx).unwrap();
-            assert_eq!(state["navigation"][2]["title"], "Concerts");
-            assert_eq!(rows(&state["navigation"]).len(), 4);
+            assert_eq!(state["navigation"][3]["title"], "Concerts");
+            assert_eq!(rows(&state["navigation"]).len(), 5);
             assert!(
                 app.pilot_request("player.previous", &json!({}), ctx)
                     .is_err()

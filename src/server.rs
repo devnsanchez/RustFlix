@@ -579,7 +579,7 @@ impl Server {
     fn public_picture(&self, path: &str) -> Option<RequestBuilder> {
         // Use the plain, redirect-disabled client. Attaching server or Home
         // credentials to the CDN request would disclose the user's session.
-        let url = crate::art::plex_poster(path)?;
+        let url = crate::art::public_poster(path)?;
         Some(self.http.get(url).timeout(Duration::from_secs(8)))
     }
     pub fn picture(
@@ -663,11 +663,15 @@ mod tests {
     #[test]
     fn public_artwork_request_omits_session_and_device_headers() {
         let server = Server::local("http://127.0.0.1:1", "fixture");
-        let url = "https://metadata-static.plex.tv/a/gracenote/abc123.jpg";
-        let request = server.public_picture(url).unwrap().build().unwrap();
-        assert_eq!(request.url().as_str(), url);
-        assert!(request.headers().is_empty());
-        assert_eq!(request.timeout(), Some(&Duration::from_secs(8)));
+        for url in [
+            "https://metadata-static.plex.tv/a/gracenote/abc123.jpg",
+            "https://images.justwatch.com/poster/285620700/s332/emily-in-paris.jpg",
+        ] {
+            let request = server.public_picture(url).unwrap().build().unwrap();
+            assert_eq!(request.url().as_str(), url);
+            assert!(request.headers().is_empty());
+            assert_eq!(request.timeout(), Some(&Duration::from_secs(8)));
+        }
         assert!(server.public_picture("/library/metadata/1/thumb").is_none());
     }
 

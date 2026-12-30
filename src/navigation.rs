@@ -197,7 +197,8 @@ impl Luma {
     pub(super) fn top(&mut self, ui: &mut Ui, r: Rect) {
         ui.painter().rect_filled(r, 0, BAR);
         let y = r.top() + 16.;
-        let compact = r.width() < 980.;
+        let recommendations = self.info["profileRestricted"] != true;
+        let compact = r.width() < if recommendations { 1280. } else { 980. };
         let margin = if compact { 14. } else { 28. };
         let mut x = r.left() + margin;
         if compact {
@@ -243,7 +244,9 @@ impl Luma {
                 area(x, y, width, 40.),
                 name,
                 name,
-                self.screen == Screen::Library && self.view.mode == mode && self.view.id == id,
+                self.screen == Screen::Library
+                    && ((self.view.mode == mode && self.view.id == id)
+                        || (mode == "recommendations" && self.view.mode == "recommendation")),
             )
             .clicked()
             {
@@ -262,6 +265,13 @@ impl Luma {
                 {
                     link("section", value(section, "id"), name, 62.);
                 }
+            }
+        }
+        if recommendations {
+            if r.width() < 740. {
+                link("recommendations", "", "Idées", 58.);
+            } else {
+                link("recommendations", "", "Recommandations", 152.);
             }
         }
         link("watchlist", "", "Watchlist", 88.);

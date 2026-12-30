@@ -1,8 +1,11 @@
-RustFlix 1.0.0   •   Client indépendant pour Plex   •   Windows x64
+RustFlix 1.1.1   •   Client indépendant pour Plex   •   Windows x64
 
-Version candidate. Essais sur poste réel et diffusion de la 1.0 en attente.
-La saison affiche l’épisode à reprendre et sa position. En lecture locale,
-la position est enregistrée en arrière-plan et à la pause.
+Dans Recommandations, retrouve les sorties récentes, les titres populaires
+et les Top 10 de JustWatch France. Fais défiler la page pour passer d’une
+plateforme à la suivante. Les classements se mettent à jour automatiquement
+toutes les 30 minutes tant que la page reste ouverte. Sélectionne une
+affiche pour vérifier si le titre est disponible sur ton serveur ou pour
+l’ajouter à ta Watchlist Plex. La Watchlist ne télécharge aucun fichier.
 
 Windows protège les nouveaux téléchargements sous ton compte utilisateur.
 Les anciennes copies restent en clair. Dans Réglages, Déconnexion propose

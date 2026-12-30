@@ -90,6 +90,9 @@ pub enum Update {
     Online(Server, Value, Option<PathBuf>, Option<Arc<Watchlist>>),
     Membership(u64, Result<Option<(String, bool)>, String>),
     WatchlistMatch(u64, Result<Option<Value>, String>),
+    Recommendations(u64, Result<Value, String>),
+    RecommendationMatched(u64, Value),
+    RecommendationServer(u64, Result<Option<Value>, String>),
     DiscoverInfo(u64, Option<Value>),
     Local(PathBuf),
     Copies(u64, Result<offline::CopyPlan, String>),
@@ -394,6 +397,7 @@ impl Backend {
             "downloadAccess":server.download_access(),
             "downloadError":server.download_access().problem(),
             "profileProtected":self.account.profile_protected,
+            "profileRestricted":self.account.profile_restricted,
             "profileRemembered":self.account.profile_remembered,
             "serverRemembered":remember || self.preferred_server().as_deref() == Some(id)});
         Ok(Update::Online(server, info, local, account.watchlist()))
@@ -496,6 +500,7 @@ pub struct Service {
     pages: Latest<(Source, View, u64)>,
     page_serial: Arc<AtomicU64>,
     watchlist: Latest<Box<dyn FnOnce() -> Update + Send>>,
+    recommendations: Latest<Box<dyn FnOnce() -> Update + Send>>,
     tx: mpsc::Sender<Job>,
     pub rx: mpsc::Receiver<ResultMsg>,
     events: mpsc::Sender<ResultMsg>,
@@ -567,17 +572,20 @@ impl Service {
             }));
             wake.request_repaint();
         })?;
-        // Membership checks must never delay library navigation or pairing.
-        let sender = events.clone();
-        let wake = ctx.clone();
-        let watchlist = Latest::new(move |work: Box<dyn FnOnce() -> Update + Send>| {
-            let _ = sender.send(Ok(work()));
-            wake.request_repaint();
-        })?;
+        // A slow library or public catalog must not block Watchlist checks.
+        let worker = || {
+            let sender = events.clone();
+            let wake = ctx.clone();
+            Latest::new(move |work: Box<dyn FnOnce() -> Update + Send>| {
+                let _ = sender.send(Ok(work()));
+                wake.request_repaint();
+            })
+        };
         Ok(Self {
             pages,
             page_serial,
-            watchlist,
+            watchlist: worker()?,
+            recommendations: worker()?,
             tx,
             rx,
             events,
@@ -598,6 +606,9 @@ impl Service {
     }
     pub fn watchlist(&self, work: impl FnOnce() -> Update + Send + 'static) {
         self.watchlist.push(Box::new(work));
+    }
+    pub fn recommendations(&self, work: impl FnOnce() -> Update + Send + 'static) {
+        self.recommendations.push(Box::new(work));
     }
     pub fn change(
         &self,
@@ -691,6 +702,7 @@ impl Service {
         self.page_serial.fetch_add(1, Ordering::AcqRel);
         self.pages.clear();
         self.watchlist.clear();
+        self.recommendations.clear();
     }
     pub fn interrupt(&self, skip: bool) {
         if !skip {

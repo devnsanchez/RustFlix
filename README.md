@@ -2,7 +2,7 @@
 
 RustFlix est un **client Plex indépendant pour Windows x64**. Parcourez les films et séries de votre serveur Plex, reprenez un épisode là où vous l’avez arrêté et téléchargez les épisodes disponibles pour les regarder hors ligne.
 
-[Démarrer](#démarrer) · [Regarder une série](#regarder-une-série) · [Commandes du lecteur](#commandes-du-lecteur) · [Mode hors ligne](#hors-ligne-et-compte)
+[Démarrer](#démarrer) · [Recommandations](#recommandations) · [Regarder une série](#regarder-une-série) · [Commandes du lecteur](#commandes-du-lecteur) · [Mode hors ligne](#hors-ligne-et-compte)
 
 ![Saison 2 de Rivages dans RustFlix, avec la reprise du deuxième épisode à 15 min 41 s](docs/apercus/saison.png)
 
@@ -51,6 +51,7 @@ Les profils, réglages et téléchargements conservent leurs emplacements. L’i
 
 - **Accueil** regroupe les reprises et les ajouts récents. L’icône **Mode grille** à droite permet d’organiser les rangées.
 - **Films** et **Séries** apparaissent si la fenêtre est assez large et si le serveur propose une seule bibliothèque du type concerné.
+- **Recommandations** (ou **Idées** en très petite largeur) affiche les sorties récentes et les classements en France à partir de la version 1.1.0.
 - **Watchlist** ouvre les films et séries enregistrés sur le profil Plex actif.
 - **Parcourir** donne accès à toutes les bibliothèques, à **Historique**, aux **Listes de lecture** et à la **TV en direct**. Choisir le nom du serveur en haut du menu pour en changer.
 - À droite, les icônes donnent accès aux téléchargements, au changement de profil et aux réglages.
@@ -75,6 +76,18 @@ Ouvrir **Réglages → Windows** dans la bibliothèque ou **Réglages Windows** 
 Au démarrage normal puis toutes les six heures, RustFlix demande à RustPilot de vérifier en arrière-plan la dernière version Windows stable sur GitHub. Seule une version plus récente déclenche une notification. Un clic lance le téléchargement et la vérification du paquet. Une fois la mise à jour acceptée, RustPilot demande une fermeture normale et relance RustFlix après vérification de l’installation. Une lecture ou un transfert en cours peut différer cette opération. Le moteur et les téléchargements restent en place. Le mode hors ligne ne lance pas cette vérification.
 
 Pour lancer la vérification manuellement, choisir **Réglages → Mettre à jour** ou passer par RustApps. RustFlix utilise en priorité l’assistant livré avec RustApps, puis la CLI RustPilot du compte. Sans assistant, un lien ouvre la dernière version publique.
+
+## Recommandations
+
+Ouvrez **Recommandations** dans la barre du haut pour trouver des idées de films et de séries à ajouter à votre serveur. La sélection française de [JustWatch](https://www.justwatch.com/fr) inclut les titres absents de vos bibliothèques. Elle est disponible en ligne, sauf si Plex signale un profil restreint.
+
+- **Dernières sorties** présente les films et séries récemment sortis parmi les tendances disponibles en France. Les dates correspondent aux premières sorties originales. Les flèches permettent de parcourir chaque rangée.
+- **Populaires** sépare les films et les séries du moment.
+- **Top 10 par plateforme** regroupe les huit classements sur une seule page verticale depuis la version 1.1.1. Faites défiler la page pour passer de Netflix à Disney+, Prime Video, HBO Max, Apple TV, Canal+, Paramount+ et Crunchyroll. Chaque en-tête indique la plateforme. Les rangs de 1 à 10 réunissent films et séries et reflètent les [tendances JustWatch](https://www.justwatch.com/fr/streaming-charts). Chaque service peut publier son propre classement selon d’autres critères.
+
+Choisissez une affiche pour lire le résumé. Si Plex identifie le titre, RustFlix vérifie sa présence sur le serveur et permet de l’ajouter à la Watchlist même en l’absence de copie locale. Si l’identification échoue, utilisez **Rechercher sur Plex** pour choisir la bonne fiche. La Watchlist conserve vos idées sans transférer de fichier.
+
+RustFlix actualise la sélection toutes les 30 minutes tant que la page reste ouverte. À votre retour, il la vérifie si le délai est écoulé. **Actualiser** demande immédiatement les dernières données. En cas de panne ou de classement incomplet, RustFlix conserve le dernier Top 10 complet en mémoire, indique sa date et réessaie après cinq minutes. Le format de l’interface publique de JustWatch peut évoluer.
 
 ## Rechercher un film et l’ajouter à la Watchlist Plex
 

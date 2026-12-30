@@ -80,8 +80,12 @@ fn season() -> Value {
 // Exercise the native layout without a window or input events. The test only
 // keeps the visible text bounds from the in-memory egui layout pass.
 fn layout(ctx: &Context, app: &mut Luma, height: f32) -> Vec<(String, Rect)> {
+    sized_layout(ctx, app, 1280., height)
+}
+
+fn sized_layout(ctx: &Context, app: &mut Luma, width: f32, height: f32) -> Vec<(String, Rect)> {
     let input = RawInput {
-        screen_rect: Some(area(0., 0., 1280., height)),
+        screen_rect: Some(area(0., 0., width, height)),
         ..Default::default()
     };
     ctx.run(input, |ctx| {
@@ -101,6 +105,89 @@ fn layout(ctx: &Context, app: &mut Luma, height: f32) -> Vec<(String, Rect)> {
             .then(|| (text.galley.text().to_owned(), rect))
     })
     .collect()
+}
+
+#[test]
+fn recommendations_show_all_ranks_and_actions_across_window_sizes() {
+    let ctx = Context::default();
+    let mut app = sample(&ctx);
+    let mut catalog = json!({"updated":"02/03 à 09:00"});
+    for (key, ..) in crate::recommendations::PLATFORMS {
+        catalog[key]=Value::Array((1..=10).map(|i|json!({
+            "id":format!("jw:tm{i}:{key}"),"title":format!("Le rivage {i}"), "year":2026,"date":"2026-03-01",
+            "kind":"movie", "rank":i, "group":key
+        })).collect());
+    }
+    for width in [640., 820., 980., 1000., 1150., 1280., 1920.] {
+        app.view = View::new("recommendations", "Recommandations");
+        app.view.term = "rankings".into();
+        app.data = Arc::new(crate::recommendations::page(&catalog, "rankings"));
+        let labels = sized_layout(&ctx, &mut app, width, 14000.);
+        let tabs = ["Dernières sorties", "Populaires", "Top 10 par plateforme"];
+        for label in tabs {
+            visible(&labels, label);
+        }
+        let mut platforms = Vec::<Rect>::new();
+        for (_, name, _) in crate::recommendations::PLATFORMS {
+            let rect = visible(&labels, name);
+            assert!(rect.left() >= 0. && rect.right() <= width);
+            assert!(platforms.iter().all(|other| rect.top() > other.bottom()));
+            platforms.push(rect);
+        }
+        assert_eq!(labels.iter().filter(|(s, _)| s == "TOP 10").count(), 8);
+        for (index, heading) in platforms.iter().enumerate() {
+            let bottom = platforms.get(index + 1).map_or(14000., |r| r.top());
+            let ranks = labels
+                .iter()
+                .filter(|(_, r)| r.top() > heading.bottom() && r.bottom() < bottom)
+                .filter_map(|(label, _)| label.parse::<usize>().ok())
+                .collect::<Vec<_>>();
+            assert_eq!(ranks, (1..=10).collect::<Vec<_>>());
+        }
+        for i in 1..=10 {
+            let rank = visible(&labels, &i.to_string());
+            assert!(rank.right() <= width);
+            assert!(rank.bottom() < visible(&labels, &format!("Le rivage {i}")).top());
+        }
+        app.view = View::new("recommendation", "Le rivage").with_id("jw:tm1");
+        app.data = Arc::new(catalog["netflix"][0].clone());
+        app.membership = Membership::Known {
+            guid: "fixture".into(),
+            listed: false,
+        };
+        let labels = sized_layout(&ctx, &mut app, width, 566.);
+        let save = visible(&labels, "Ajouter à la Watchlist");
+        let server = visible(
+            &labels,
+            if width < 700. {
+                "Mon serveur"
+            } else {
+                "Chercher sur le serveur"
+            },
+        );
+        assert!(save.right() < server.left() && server.right() <= width && save.bottom() <= 566.);
+    }
+}
+
+#[test]
+fn recommendations_separate_new_and_popular_movies_and_series() {
+    let ctx = Context::default();
+    let mut app = sample(&ctx);
+    for (term, films, shows) in [
+        ("", "Films récemment sortis", "Nouvelles séries"),
+        ("popular", "Films populaires", "Séries populaires"),
+    ] {
+        app.view = View::new("recommendations", "Recommandations");
+        app.view.term = term.into();
+        app.data = Arc::new(json!({"items":[
+            {"id":"jw:tm1","kind":"movie","title":"Le film","group":"newMovies","date":"2026-01-01"},
+            {"id":"jw:ts2","kind":"show","title":"La série","group":"newShows","date":"2026-01-05"}
+        ]}));
+        let labels = layout(&ctx, &mut app, 1280.);
+        assert!(visible(&labels, films).bottom() < visible(&labels, "Le film").top());
+        assert!(visible(&labels, "Le film").bottom() < visible(&labels, shows).top());
+        assert!(visible(&labels, shows).bottom() < visible(&labels, "La série").top());
+    }
 }
 
 fn visible(labels: &[(String, Rect)], text: &str) -> Rect {
@@ -172,6 +259,7 @@ fn actual_egui_navigation() {
         "Accueil",
         "Films",
         "Séries",
+        "Recommandations",
         "Watchlist",
         "Parcourir",
         "Tout Plex",

@@ -221,6 +221,23 @@ impl Luma {
         let Some(list) = self.watchlist.clone() else {
             return;
         };
+        if self.view.mode == "recommendation" {
+            let item = self.data.clone();
+            let serial = self.serial;
+            self.membership = Membership::Checking;
+            self.api.watchlist(move || {
+                match list.match_recommendation(
+                    value(&item, "kind"),
+                    value(&item, "imdb"),
+                    value(&item, "tmdb"),
+                ) {
+                    Ok(Some(plex)) => Update::RecommendationMatched(serial, plex),
+                    Ok(None) => Update::Membership(serial, Ok(None)),
+                    Err(e) => Update::Membership(serial, Err(e)),
+                }
+            });
+            return;
+        }
         let guid = self.data["watchlistGuid"].as_str().map(str::to_owned);
         let parent = match self.view.mode {
             "detail" if self.data["kind"] == "movie" || self.data["kind"] == "show" => None,
@@ -312,7 +329,9 @@ impl Luma {
             {
                 id.to_owned()
             }
-            (Membership::Known { guid, listed }, "detail" | "children") if self.view.id == id => {
+            (Membership::Known { guid, listed }, "detail" | "children" | "recommendation")
+                if self.view.id == id =>
+            {
                 if *listed == add {
                     return Ok(());
                 }

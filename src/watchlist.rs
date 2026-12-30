@@ -74,6 +74,13 @@ fn card(raw: &Value, listed: Option<bool>) -> Option<Value> {
     }))
 }
 
+fn discover_card(raw: &Value) -> Option<Value> {
+    let listed = raw["inWatchlist"]
+        .as_bool()
+        .or_else(|| number(&raw["watchlistedAt"]).map(|stamp| stamp > 0));
+    card(raw, listed)
+}
+
 fn page(body: &Value, start: u32) -> Result<Value, String> {
     let root = body
         .get("MediaContainer")
@@ -134,11 +141,7 @@ fn search_page(body: &Value, start: u32) -> Result<Value, String> {
     let mut seen = HashSet::new();
     let mut items = Vec::new();
     for (index, row) in entries.iter().enumerate() {
-        let raw = &row["Metadata"];
-        let listed = raw["inWatchlist"]
-            .as_bool()
-            .or_else(|| number(&raw["watchlistedAt"]).map(|stamp| stamp > 0));
-        if let Some(item) = card(raw, listed)
+        if let Some(item) = discover_card(&row["Metadata"])
             && let Some(guid) = item["id"].as_str()
             && seen.insert(guid.to_ascii_lowercase())
             && (start..end).contains(&index)
@@ -236,6 +239,87 @@ impl Watchlist {
         search_page(&server::parse_json(server::checked(req.send())?)?, start)
     }
 
+    // A recommendation can identify a Plex title only through a matching
+    // external GUID returned by Discover. A title or a year alone is ambiguous.
+    pub(crate) fn match_recommendation(
+        &self,
+        kind: &str,
+        imdb: &str,
+        tmdb: &str,
+    ) -> Result<Option<Value>, String> {
+        let media_type = match kind {
+            "movie" => "1",
+            "show" => "2",
+            _ => return Ok(None),
+        };
+        let imdb = imdb
+            .strip_prefix("tt")
+            .filter(|id| (7..=10).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()))
+            .map(|_| format!("imdb://{imdb}"));
+        let tmdb = ((1..=10).contains(&tmdb.len())
+            && !tmdb.starts_with('0')
+            && tmdb.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| format!("tmdb://{tmdb}"));
+        for guid in imdb.iter().chain(&tmdb) {
+            let reply = self
+                .request(Method::GET, DISCOVER, "/library/metadata/matches")?
+                .query(&[
+                    ("type", media_type),
+                    ("guid", guid.as_str()),
+                    ("includeGuids", "1"),
+                ])
+                .timeout(Duration::from_secs(2))
+                .send();
+            if reply
+                .as_ref()
+                .is_ok_and(|r| r.status() == reqwest::StatusCode::NOT_FOUND)
+            {
+                continue;
+            }
+            let body = server::parse_json(server::checked(reply)?)?;
+            let root = &body["MediaContainer"];
+            let rows = match root.get("Metadata") {
+                Some(Value::Array(rows)) => rows,
+                None if number(&root["size"]) == Some(0) => continue,
+                _ => return Err(INVALID_SEARCH.into()),
+            };
+            let mut found: Option<Value> = None;
+            for raw in rows {
+                if raw["type"] != kind {
+                    continue;
+                }
+                let Some(ids) = raw["Guid"].as_array() else {
+                    continue;
+                };
+                if !ids.iter().any(|id| id["id"] == *guid) {
+                    continue;
+                }
+                // A contradictory second id or two different Plex entries
+                // for this id require manual selection in the search results.
+                if ids.iter().filter_map(|id| id["id"].as_str()).any(|id| {
+                    (id.starts_with("imdb://") && imdb.as_ref().is_some_and(|s| s != id))
+                        || (id.starts_with("tmdb://") && tmdb.as_ref().is_some_and(|s| s != id))
+                }) {
+                    return Ok(None);
+                }
+                let Some(item) = discover_card(raw) else {
+                    continue;
+                };
+                if found
+                    .as_ref()
+                    .is_some_and(|other| other["id"] != item["id"])
+                {
+                    return Ok(None);
+                }
+                found = Some(item);
+            }
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+        Ok(None)
+    }
+
     // Search often returns just a year and artwork. Fetch the synopsis only
     // when the profile opens a result and keep raw account data off the UI.
     pub fn information(&self, guid: &str) -> Option<Value> {
@@ -246,11 +330,7 @@ impl Watchlist {
             .query(&[("includeUserState", "1")])
             .timeout(Duration::from_secs(5));
         let root = server::read_json(req).ok()?;
-        let raw = &root["MediaContainer"]["Metadata"][0];
-        let listed = raw["inWatchlist"]
-            .as_bool()
-            .or_else(|| number(&raw["watchlistedAt"]).map(|stamp| stamp > 0));
-        let info = card(raw, listed)?;
+        let info = discover_card(&root["MediaContainer"]["Metadata"][0])?;
         (info["id"] == guid).then_some(info)
     }
 
@@ -297,6 +377,144 @@ mod tests {
         thread,
     };
     const KEY: &str = "5d7768ba1234567890abcdef";
+
+    fn recommendation_fixture(
+        replies: Vec<(&'static str, u16, Value)>,
+    ) -> (Watchlist, thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut list = Watchlist::new(server::client().unwrap(), "device".into(), "fixture".into());
+        list.test_base = Some(format!("http://{}", listener.local_addr().unwrap()));
+        let worker = thread::spawn(move || {
+            listener.set_nonblocking(true).unwrap();
+            for (query, status, response) in replies {
+                let end = std::time::Instant::now() + Duration::from_secs(8);
+                let mut socket = loop {
+                    match listener.accept() {
+                        Ok((socket, _)) => break socket,
+                        Err(e)
+                            if e.kind() == std::io::ErrorKind::WouldBlock
+                                && std::time::Instant::now() < end =>
+                        {
+                            thread::sleep(Duration::from_millis(2));
+                        }
+                        Err(e) => panic!("missing request: {query}, {e}"),
+                    }
+                };
+                socket.set_nonblocking(false).unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                let mut reader = BufReader::new(&socket);
+                let mut headers = String::new();
+                while !headers.ends_with("\r\n\r\n") {
+                    assert!(reader.read_line(&mut headers).unwrap() > 0);
+                }
+                assert!(headers.starts_with(&format!(
+                    "GET /library/metadata/matches?{query}&includeGuids=1 HTTP/1.1\r\n"
+                )));
+                assert!(
+                    headers
+                        .to_ascii_lowercase()
+                        .contains("x-plex-token: fixture\r\n")
+                );
+                let body = response.to_string();
+                write!(socket, "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+                crate::stream::finish(&socket);
+            }
+        });
+        (list, worker)
+    }
+
+    #[test]
+    fn recommendations_prefer_imdb_and_fall_back_to_tmdb_for_series() {
+        let movie = json!({"title":"En mer","type":"movie","ratingKey":KEY,
+            "Guid":[{"id":"imdb://tt1000001"}],"watchlistedAt":"12","key":"secret"});
+        let show = json!({"title":"En mer","type":"show","guid":format!("plex://show/{KEY}"),
+            "Guid":[{"id":"tmdb://321"}]});
+        let series = json!({"MediaContainer":{"Metadata":[movie,show]}});
+        let tmdb = "type=2&guid=tmdb%3A%2F%2F321";
+        let (list, worker) = recommendation_fixture(vec![
+            (
+                "type=1&guid=imdb%3A%2F%2Ftt1000001",
+                200,
+                json!({"MediaContainer":{"Metadata":[movie]}}),
+            ),
+            ("type=2&guid=imdb%3A%2F%2Ftt1000002", 404, Value::Null),
+            (tmdb, 200, series.clone()),
+            (tmdb, 200, series),
+        ]);
+        let film = list
+            .match_recommendation("movie", "tt1000001", "123")
+            .unwrap()
+            .unwrap();
+        assert_eq!(film["id"], format!("plex://movie/{KEY}"));
+        assert_eq!(film["inWatchlist"], true);
+        assert!(!film.to_string().contains("secret"));
+        for id in ["tt1000002", ""] {
+            let item = list
+                .match_recommendation("show", id, "321")
+                .unwrap()
+                .unwrap();
+            assert_eq!(item["id"], format!("plex://show/{KEY}"));
+            assert!(item["inWatchlist"].is_null());
+        }
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn recommendations_reject_unverified_conflicting_and_ambiguous_matches() {
+        let movie = json!({"title":"En mer","type":"movie","ratingKey":KEY,
+            "Guid":[{"id":"imdb://tt1000001"}]});
+        let mut other = movie.clone();
+        other["ratingKey"] = "111111111111111111111111".into();
+        let mut conflict = movie.clone();
+        conflict["Guid"] = json!([{"id":"imdb://tt1000001"},{"id":"tmdb://444"}]);
+        let query = "type=1&guid=imdb%3A%2F%2Ftt1000001";
+        let (list, worker) = recommendation_fixture(vec![
+            (
+                query,
+                200,
+                json!({"MediaContainer":{"Metadata":[
+                    {"title":"En mer","type":"movie","ratingKey":KEY},
+                    {"title":"En mer","type":"show","ratingKey":KEY,"Guid":[{"id":"imdb://tt1000001"}]},
+                    {"title":"En mer","type":"movie","ratingKey":KEY,"Guid":[{"id":"imdb://tt1000002"}]}
+                ]}}),
+            ),
+            (
+                query,
+                200,
+                json!({"MediaContainer":{"Metadata":[movie,other]}}),
+            ),
+            (
+                query,
+                200,
+                json!({"MediaContainer":{"Metadata":[conflict]}}),
+            ),
+            (query, 403, Value::Null),
+        ]);
+        assert!(
+            list.match_recommendation("episode", "tt1000001", "321")
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            list.match_recommendation("movie", "tt1000001?x", "../321")
+                .unwrap()
+                .is_none()
+        );
+        for id in ["", "", "321"] {
+            assert!(
+                list.match_recommendation("movie", "tt1000001", id)
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        assert!(
+            list.match_recommendation("movie", "tt1000001", "321")
+                .is_err()
+        );
+        worker.join().unwrap();
+    }
 
     #[test]
     fn discover_search_uses_profile_and_keeps_distinct_external_titles() {

@@ -18,6 +18,137 @@ const REMOVE_MOVIE: &str = "PUT /actions/removeFromWatchlist?ratingKey=5d7768ba1
 const FILM: &str = "GET /library/all?type=1&guid=plex%3A%2F%2Fmovie%2F5d7768ba1234567890abcdef";
 const SEARCH_MOVIE: &str = "GET /library/search?query=Les+pins&limit=49&searchTypes=movies%2Ctv&searchProviders=discover&includeMetadata=1";
 const INFO_MOVIE: &str = "GET /library/metadata/5d7768ba1234567890abcdef?includeUserState=1";
+const MATCH_MOVIE: &str =
+    "GET /library/metadata/matches?type=1&guid=imdb%3A%2F%2Ftt1234567&includeGuids=1";
+
+fn recommendations_fixture(app: &mut Luma, ctx: &Context) {
+    let m = json!({"id":"jw:tm42","kind":"movie","title":"Les pins","group":"netflix",
+        "rank":1,"year":2024,"imdb":"tt1234567","summary":"Le long du rivage."});
+    app.recommendations = Some((
+        Instant::now(),
+        json!({"netflix":[m],"updated":"Aujourd’hui"}),
+    ));
+    app.pilot_request(
+        "catalog.open",
+        &json!({"mode":"recommendations","term":"netflix"}),
+        ctx,
+    )
+    .unwrap();
+    assert!(!app.loading);
+    let page = app.pilot_request("catalog.page", &json!({}), ctx).unwrap();
+    assert_eq!(page["items"][0]["rank"], 1);
+    assert_eq!(page["items"][0]["id"], "jw:tm42");
+    let id = json!({"id":"jw:tm42"});
+    assert!(app.pilot_request("player.play", &id, ctx).is_err());
+    assert!(
+        app.pilot_request("catalog.select", &json!({"id":"jw:tm7"}), ctx)
+            .is_err()
+    );
+    app.pilot_request("catalog.select", &id, ctx).unwrap();
+    settle(app, ctx);
+    assert_eq!(app.view.mode, "recommendation");
+    assert!(app.pilot_request("player.play", &id, ctx).is_err());
+}
+
+#[test]
+fn recommendation_missing_on_server_can_be_saved_and_return_to_ranking() {
+    let matched = json!({"Metadata":[{"type":"movie","guid":MOVIE,"title":"Les pins",
+        "Guid":[{"id":"imdb://tt1234567"}],"inWatchlist":false}]});
+    fixture(
+        [
+            (MATCH_MOVIE, 200, matched),
+            (FILM, 200, json!({"size":0})),
+            (ADD_MOVIE, 204, Value::Null),
+        ],
+        |app, ctx| {
+            recommendations_fixture(app, ctx);
+            assert_eq!(app.data["availability"], "missing");
+            assert!(
+                app.pilot_request("catalog.select", &json!({"id":"jw:tm42"}), ctx)
+                    .is_err()
+            );
+            assert!(
+                app.pilot_request("watchlist.set", &json!({"id":MOVIE,"listed":true}), ctx)
+                    .is_err()
+            );
+            app.pilot_request("watchlist.set", &json!({"id":"jw:tm42","listed":true}), ctx)
+                .unwrap();
+            settle(app, ctx);
+            assert!(matches!(
+                app.membership,
+                Membership::Known { listed: true, .. }
+            ));
+            app.back();
+            assert_eq!(
+                (app.view.mode, app.view.term.as_str()),
+                ("recommendations", "netflix")
+            );
+            assert!(!app.loading);
+            assert_eq!(app.data["items"][0]["title"], "Les pins");
+            app.finish_recommendations(Err("hors ligne".into()));
+            assert!(app.recommendations_retry.is_some());
+            assert!(app.error.is_empty());
+            assert_eq!(app.data["items"][0]["rank"], 1);
+        },
+    );
+}
+
+#[test]
+fn recommendations_resolve_local_copy_without_playing_external_ids() {
+    let movie = json!({"type":"movie","ratingKey":"37","guid":MOVIE,"title":"Les pins"});
+    let matched = json!({"Metadata":[{"type":"movie","guid":MOVIE,"title":"Les pins",
+        "Guid":[{"id":"imdb://tt1234567"}],"inWatchlist":true}]});
+    fixture(
+        [
+            (MATCH_MOVIE, 200, matched),
+            (FILM, 200, json!({"Metadata":[movie]})),
+            ("GET /library/metadata/37", 200, json!({"Metadata":[movie]})),
+            (
+                CHECK_MOVIE,
+                200,
+                json!({"UserState":{"watchlistedAt":12345}}),
+            ),
+        ],
+        |app, ctx| {
+            recommendations_fixture(app, ctx);
+            assert_eq!(app.data["availability"], "available");
+            app.pilot_request("catalog.select", &json!({"id":"jw:tm42"}), ctx)
+                .unwrap();
+            settle(app, ctx);
+            assert_eq!((app.view.mode, app.view.id.as_str()), ("detail", "37"));
+            assert!(app.playing.is_empty());
+        },
+    );
+}
+
+#[test]
+fn restricted_profiles_and_unmatched_recommendations_never_write_to_plex() {
+    fixture([(MATCH_MOVIE, 200, json!({"size":0}))], |app, ctx| {
+        app.info = json!({"profileRestricted":true});
+        assert!(!catalog::navigation(&app.info, false).any(|(m, ..)| m == "recommendations"));
+        assert!(
+            app.pilot_request("catalog.open", &json!({"mode":"recommendations"}), ctx)
+                .is_err()
+        );
+        app.info["profileRestricted"] = false.into();
+        for bad in [
+            json!({"term":"invalid"}),
+            json!({"start":1}),
+            json!({"id":"jw:tm42"}),
+        ] {
+            let mut args = bad;
+            args["mode"] = "recommendations".into();
+            assert!(app.pilot_request("catalog.open", &args, ctx).is_err());
+        }
+        recommendations_fixture(app, ctx);
+        assert!(matches!(app.membership, Membership::Unmatched));
+        assert!(
+            app.pilot_request("watchlist.set", &json!({"id":"jw:tm42","listed":true}), ctx)
+                .is_err()
+        );
+        assert!(app.data["availability"].is_null());
+    });
+}
 
 #[test]
 fn watchlist_actions_fit_the_native_layout_at_minimum_and_normal_width() {
@@ -91,10 +222,11 @@ fn watchlist_actions_fit_the_native_layout_at_minimum_and_normal_width() {
                         return None;
                     };
                     let text = t.galley.text();
-                    if t.pos.y >= 72.
+                    if t.pos.y >= if width < 1000. { 120. } else { 72. }
                         || !matches!(
                             text,
                             "Accueil"
+                                | "Recommandations"
                                 | "Watchlist"
                                 | "Parcourir"
                                 | "Tout Plex"
@@ -110,7 +242,7 @@ fn watchlist_actions_fit_the_native_layout_at_minimum_and_normal_width() {
                 .collect::<Vec<_>>();
             assert_eq!(
                 navbar.len(),
-                4 + usize::from(width >= 980.) + 2 * usize::from(width >= 1150.)
+                5 + usize::from(width >= 1280.) + 2 * usize::from(width >= 1150.)
             );
             for (i, label) in navbar.iter().enumerate() {
                 assert!(
@@ -258,7 +390,11 @@ fn a_refused_discover_write_preserves_the_page_and_never_marks_it_saved() {
 
 fn settle(app: &mut Luma, ctx: &Context) {
     let end = Instant::now() + Duration::from_secs(8);
-    while app.loading || app.extra.editing || matches!(app.membership, Membership::Checking) {
+    while app.loading
+        || app.extra.editing
+        || matches!(app.membership, Membership::Checking)
+        || app.data["availability"] == "checking"
+    {
         assert!(Instant::now() < end, "Watchlist worker did not finish");
         app.messages(ctx);
         thread::sleep(Duration::from_millis(3));
@@ -317,6 +453,7 @@ fn fixture<const N: usize>(
             let pms = request == FILM
                 || (request.starts_with("GET /library/metadata/")
                     && !request.ends_with("/userState")
+                    && !request.starts_with("GET /library/metadata/matches?")
                     && request != INFO_MOVIE);
             let credential = if pms {
                 "pms-fixture"

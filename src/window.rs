@@ -30,6 +30,8 @@ mod home_grid;
 mod navigation;
 #[path = "pilot.rs"]
 mod pilot;
+#[path = "recommendations_ui.rs"]
+mod recommendations_ui;
 #[path = "watchlist_ui.rs"]
 mod watchlist_ui;
 #[path = "windows_options.rs"]
@@ -86,6 +88,9 @@ pub struct Luma {
     search: String,
     search_server: bool,
     discover_detail: Option<String>,
+    recommendations: Option<(Instant, Value)>,
+    recommendations_pending: bool,
+    recommendations_retry: Option<Instant>,
     art: Art,
     landscape: Option<TextureHandle>,
     qr: Option<TextureHandle>,
@@ -171,6 +176,9 @@ impl Luma {
             search: String::new(),
             search_server: false,
             discover_detail: None,
+            recommendations: None,
+            recommendations_pending: false,
+            recommendations_retry: None,
             art: Art::new(ctx),
             landscape: None,
             qr: None,
@@ -255,6 +263,9 @@ impl Luma {
         self.search.clear();
         self.search_server = false;
         self.discover_detail = None;
+        self.recommendations = None;
+        self.recommendations_pending = false;
+        self.recommendations_retry = None;
         self.art.reset(true);
         self.profile.clear();
         self.pin.clear();
@@ -281,9 +292,13 @@ impl Luma {
         }
         self.view = view;
         self.screen = Screen::Library;
-        self.refresh();
+        self.reload(false);
     }
     fn refresh(&mut self) {
+        self.reload(true);
+    }
+    fn reload(&mut self, force: bool) {
+        self.recommendations_pending = false;
         self.discover_detail = None;
         self.extra.reset_page();
         self.membership = Membership::Hidden;
@@ -317,7 +332,9 @@ impl Luma {
         {
             self.data = Arc::new(Value::Null);
         }
-        if matches!(self.view.mode, "watchlist" | "discover") {
+        if matches!(self.view.mode, "recommendations" | "recommendation") {
+            self.load_recommendations(force);
+        } else if matches!(self.view.mode, "watchlist" | "discover") {
             self.load_watchlist();
         } else {
             self.api.fetch(s, self.view.clone(), self.serial);
@@ -350,7 +367,7 @@ impl Luma {
         }
         if let Some(view) = self.history.pop() {
             self.view = view;
-            self.refresh();
+            self.reload(false);
         } else if self.extra.local && self.view.mode != "offline" {
             self.open(View::new("offline", "Téléchargements"), false);
         } else if !self.extra.local && self.view.mode != "home" {
@@ -449,6 +466,33 @@ impl Luma {
                         Err(e) => self.error = format!("{} · {e}", finished.title),
                     }
                     self.schedule_downloads();
+                    continue;
+                }
+                Ok(Update::Recommendations(serial, result)) => {
+                    if self.serial == serial && self.view.mode == "recommendations" {
+                        self.finish_recommendations(result);
+                    }
+                    continue;
+                }
+                Ok(Update::RecommendationMatched(serial, item)) => {
+                    if self.serial == serial && self.view.mode == "recommendation" {
+                        self.check_recommendation(&item);
+                    }
+                    continue;
+                }
+                Ok(Update::RecommendationServer(serial, result)) => {
+                    if self.serial == serial && self.view.mode == "recommendation" {
+                        let data = Arc::make_mut(&mut self.data);
+                        data["availability"] = match result {
+                            Ok(Some(local)) => {
+                                data["serverId"] = local["id"].clone();
+                                "available"
+                            }
+                            Ok(None) => "missing",
+                            Err(_) => "unknown",
+                        }
+                        .into();
+                    }
                     continue;
                 }
                 Ok(Update::Membership(serial, result)) => {

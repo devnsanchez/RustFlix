@@ -61,6 +61,39 @@ pub(crate) fn plex_poster(raw: &str) -> Option<String> {
     Some(source.into_owned())
 }
 
+const JUSTWATCH: &str = "https://images.justwatch.com/poster/";
+
+fn justwatch_url(id: &str, slug: &str) -> Option<String> {
+    if !(1..=16).contains(&id.len())
+        || !id.bytes().all(|b| b.is_ascii_digit())
+        || !(1..=512).contains(&slug.len())
+        || !slug
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return None;
+    }
+    Some(format!("{JUSTWATCH}{id}/s332/{slug}.jpg"))
+}
+
+// Accept the relative template from the catalogue, never a provider-supplied host.
+pub(crate) fn justwatch_poster(template: &str) -> Option<String> {
+    let (id, slug) = template
+        .strip_prefix("/poster/")?
+        .strip_suffix(".{format}")?
+        .split_once("/{profile}/")?;
+    justwatch_url(id, slug)
+}
+
+// Revalidate the actual URL at the network boundary, independently of ingestion.
+pub(crate) fn public_poster(raw: &str) -> Option<String> {
+    if let Some(path) = raw.strip_prefix(JUSTWATCH) {
+        let (id, slug) = path.strip_suffix(".jpg")?.split_once("/s332/")?;
+        return justwatch_url(id, slug);
+    }
+    plex_poster(raw)
+}
+
 fn bounds(wide: bool, small: bool) -> Bounds {
     match (wide, small) {
         (true, _) => (1280, 720),
@@ -382,6 +415,38 @@ mod tests {
             "/library/metadata/1/thumb",
         ] {
             assert!(plex_poster(bad).is_none());
+        }
+    }
+
+    #[test]
+    fn justwatch_posters_require_a_fixed_host_size_and_path() {
+        let template = "/poster/285620700/{profile}/emily-in-paris.{format}";
+        let url = "https://images.justwatch.com/poster/285620700/s332/emily-in-paris.jpg";
+        assert_eq!(justwatch_poster(template).as_deref(), Some(url));
+        assert_eq!(public_poster(url).as_deref(), Some(url));
+        assert!(plex_poster(url).is_none());
+        assert!(justwatch_poster(url).is_none());
+        assert!(public_poster(template).is_none());
+        for bad in [
+            "/poster//{profile}/film.{format}",
+            "/poster/a/{profile}/film.{format}",
+            "/poster/1/{profile}/.{format}",
+            "/poster/1/{profile}/../film.{format}",
+            "/poster/1/{profile}/film.{format}?query",
+            "https://example.org/poster/1/{profile}/film.{format}",
+        ] {
+            assert!(justwatch_poster(bad).is_none());
+        }
+        for bad in [
+            "http://images.justwatch.com/poster/1/s332/film.jpg",
+            "https://images.justwatch.com@bad.example/poster/1/s332/film.jpg",
+            "https://images.justwatch.com.bad.example/poster/1/s332/film.jpg",
+            "https://images.justwatch.com/poster/1/original/film.jpg",
+            "https://images.justwatch.com/poster/1/s332/%2e%2e.jpg",
+            "https://images.justwatch.com/poster/1/s332/film.jpg?X-Plex-Token=x",
+            "https://images.justwatch.com/poster/1/s332/film.jpg#x",
+        ] {
+            assert!(public_poster(bad).is_none());
         }
     }
 
