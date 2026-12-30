@@ -1,4 +1,4 @@
-# RustFlix
+# <img src="assets/rustflix.svg" width="40" height="40" alt="" align="absmiddle"> RustFlix
 
 RustFlix est un **client Plex indépendant pour Windows x64**. Parcourez les films et séries de votre serveur Plex, reprenez un épisode là où vous l’avez arrêté et téléchargez les épisodes disponibles pour les regarder hors ligne.
 
@@ -119,9 +119,9 @@ Le bandeau indique le nombre d’épisodes vus et leur proportion dans la saison
 - **Tout lire** et **Lecture aléatoire** restent dans la saison affichée. **Suivant** permet d’avancer manuellement. **Q** arrête la file.
 - Hors ligne, seuls les épisodes téléchargés consécutifs de la même saison s’enchaînent. La lecture s’arrête si le numéro suivant manque ou apparaît en double.
 
-## Captures des versions précédentes
+## RustFlix en images
 
-Les captures ci-dessous montrent l’ancienne interface de Luma avec des profils et des titres fictifs. Depuis RustFlix 0.5.0, la navigation se trouve en haut de la fenêtre.
+Ces aperçus montrent la navigation de RustFlix avec des profils et des titres fictifs. Sur la fiche d’un épisode, **Voir la saison** ouvre la liste complète. Sélectionnez une image pour l’agrandir.
 
 | Fiche d’un épisode | Saison complète |
 |:---:|:---:|
@@ -131,7 +131,9 @@ Les captures ci-dessous montrent l’ancienne interface de Luma avec des profils
 
 | Choix du profil | Accueil et reprise de lecture |
 |:---:|:---:|
-| [![Profils Salon et Famille, dont un protégé par code PIN](docs/captures/profils.png)](docs/captures/profils.png) | [![Accueil de Luma avec les bibliothèques et les films en cours](docs/captures/accueil.png)](docs/captures/accueil.png) |
+| [![Profils Salon et Famille, dont un protégé par code PIN](docs/captures/profils.png)](docs/captures/profils.png) | [![Accueil de RustFlix avec la série Rivages et les films en cours](docs/captures/accueil.png)](docs/captures/accueil.png) |
+
+Les deux vues suivantes illustrent les commandes d’une version antérieure du lecteur.
 
 | Commandes du lecteur | Réglage des sous-titres |
 |:---:|:---:|
