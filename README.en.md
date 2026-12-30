@@ -1,0 +1,31 @@
+# <img src="assets/rustflix.svg" width="40" height="40" alt="" align="absmiddle"> RustFlix
+
+[Français](README.md) · [Official site](https://devnsanchez.github.io/RustApps/en/#RustFlix) · [Discussions](https://github.com/devnsanchez/RustApps/discussions) · [Report a bug](https://github.com/devnsanchez/RustFlix/issues/new?template=bug.md) · [Contribute](CONTRIBUTING.md)
+
+RustFlix is an independent Plex client for Windows x64. Browse a server you can access, resume an episode and download eligible media for offline viewing.
+
+> **Windows x64** · [Release notes and installers](https://github.com/devnsanchez/RustFlix/releases/latest)
+>
+> The installer described in the French guide is unsigned. Check the release notes and SHA-256 checksum before running it. A matching checksum alone does not establish publisher identity. If Windows warns you, stop and keep protection enabled.
+
+![Fictional series Rivages with the second episode ready to resume at 15 minutes and 41 seconds.](docs/apercus/saison.png)
+
+## Pick up an episode
+
+1. Select **Mon serveur** (My server) to search your own libraries. **Tout Plex** (All Plex) also finds titles outside your server.
+2. Open a season. In the example, **Reprendre l’épisode 2** resumes episode two at 15:41.
+3. For an eligible download, check the local playback position when reconnecting. Comparing it with the server position is a manual step.
+
+[See the narrow layout](docs/apercus/saison-compacte.png)
+
+## Requirements and limits
+
+You need a Plex account and access to a server. Remote resume and hardware decoding still need testing across configurations. On a shared PC, review offline copies before signing out.
+
+## Give feedback without installing
+
+In the [compact season view](docs/apercus/saison-compacte.png), where would playback resume? [Share your answer in RustApps Discussions](https://github.com/devnsanchez/RustApps/discussions) and mention **RustFlix**. English and French are both welcome.
+
+Check the version in the release notes before testing an upgrade. For a code change, see the [build instructions in French](README.md#construire-et-vérifier) and the [contribution guide](CONTRIBUTING.md).
+
+[Privacy](PRIVACY.md) · [Report a security issue privately](SECURITY.md) · [License](LICENSE)

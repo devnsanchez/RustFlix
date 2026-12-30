@@ -1,5 +1,9 @@
 # <img src="assets/rustflix.svg" width="40" height="40" alt="" align="absmiddle"> RustFlix
 
+<!-- rustapps-community -->
+[English](README.en.md) · [Site officiel](https://devnsanchez.github.io/RustApps/#RustFlix) · [Discussions](https://github.com/devnsanchez/RustApps/discussions) · [Signaler un bug](https://github.com/devnsanchez/RustFlix/issues/new?template=bug.md) · [Contribuer](CONTRIBUTING.md)
+<!-- /rustapps-community -->
+
 RustFlix est un **client Plex indépendant pour Windows x64**. Parcourez les films et séries de votre serveur Plex, reprenez un épisode là où vous l’avez arrêté et téléchargez les épisodes disponibles pour les regarder hors ligne.
 
 [Démarrer](#démarrer) · [Recommandations](#recommandations) · [Regarder une série](#regarder-une-série) · [Commandes du lecteur](#commandes-du-lecteur) · [Mode hors ligne](#hors-ligne-et-compte)
