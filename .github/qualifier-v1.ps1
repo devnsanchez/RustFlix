@@ -19,7 +19,7 @@ $ErrorActionPreference = 'Stop'
 if (!$IsWindows -or ![Environment]::Is64BitProcess -or
     $env:CI -cne 'true' -or $env:GITHUB_ACTIONS -cne 'true' -or
     $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
-    $env:RUNNER_ARCH -cne 'X64' -or $env:ImageOS -ne 'win25' -or
+    $env:RUNNER_ARCH -cne 'X64' -or (Get-CimInstance Win32_OperatingSystem).ProductType -ne 3 -or
     [Environment]::OSVersion.Version.Build -ne 26100 -or
     $env:GITHUB_REPOSITORY -cnotmatch '^devnsanchez/RustFlix$' -or
     $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or
@@ -139,7 +139,7 @@ if (!$local -or $local -ne $env:LOCALAPPDATA) { throw 'Environnement de test inc
 $directory = Join-Path $local "Programs\$($case.Name)"
 $binary = Join-Path $directory $case.Binary
 $dataDir = Join-Path $local $case.Data
-$uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+$windowsInstaller = New-Object -ComObject WindowsInstaller.Installer
 $registry = "HKCU:\Software\$($case.Key)"
 $linkName = "$($case.Name).lnk"
 $links = @(Join-Path ([Environment]::GetFolderPath('Programs')) $linkName)
@@ -185,16 +185,20 @@ function Install-CheckedPackage([IO.FileStream]$Stream, [string]$ExpectedVersion
     if ($msi) {
         $identity = Get-MsiIdentity $file $ExpectedVersion
         $iconDigest = $identity.Icon
-        $arp = Join-Path $uninstall $identity.Code
-        if (Test-Path -LiteralPath $arp) { throw 'Code de produit déjà installé.' }
+        $productCode = $identity.Code
+        if ($windowsInstaller.ProductState($productCode) -ne -1) { throw 'Code de produit déjà installé.' }
         $tool = Join-Path $env:SystemRoot 'System32\msiexec.exe'
         $arguments = @('/i', ('"' + $file + '"'), '/qn', '/norestart', 'REBOOT=ReallySuppress', 'MSIRESTARTMANAGERCONTROL=Disable')
     }
     $setup = Start-Process -FilePath $tool -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
     if ($setup.ExitCode -ne 0) { throw "Échec de l’installation, code $($setup.ExitCode)." }
     Assert-Closed
-    $entry = Get-ItemProperty -LiteralPath $arp
-    if ($entry.DisplayName -cne $case.Name -or $entry.DisplayVersion -cne $ExpectedVersion) {
+    # La clé Uninstall de HKCU ne recense pas tous les produits MSI par utilisateur.
+    $family = @($windowsInstaller.RelatedProducts($case.Upgrade))
+    if ($family.Count -ne 1 -or $family[0] -ne $productCode -or
+        $windowsInstaller.ProductState($productCode) -ne 5 -or
+        $windowsInstaller.ProductInfo($productCode, 'ProductName') -cne $case.Name -or
+        $windowsInstaller.ProductInfo($productCode, 'VersionString') -cne $ExpectedVersion) {
         throw 'Version ou nom incorrect dans les programmes installés.'
     }
     if ($msi) {
@@ -208,7 +212,7 @@ function Install-CheckedPackage([IO.FileStream]$Stream, [string]$ExpectedVersion
         ($ExpectedDigest -and $ExpectedDigest -ne $hash)) { throw 'Version ou empreinte installée incorrecte.' }
     foreach ($path in $links) { Assert-Shortcut $path $iconDigest }
     Write-Host "$App $ExpectedVersion EXE SHA256 $hash / $($links.Count) raccourci(s) conforme(s)"
-    return $arp
+    return $productCode
 }
 
 $watch = 'qualification-' + [guid]::NewGuid().ToString('N')
@@ -238,7 +242,7 @@ try {
     }
     $currentKey = Install-CheckedPackage $next $Version $case.Exe
     if ($upgrade) {
-        if ($msi -and ($previousKey -eq $currentKey -or (Test-Path -LiteralPath $previousKey))) {
+        if ($msi -and ($previousKey -eq $currentKey -or ($windowsInstaller.ProductState($previousKey) -ne -1))) {
             throw 'Ancienne version MSI encore enregistrée.'
         }
         foreach ($marker in $markers.Keys) {
