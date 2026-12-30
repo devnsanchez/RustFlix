@@ -17,7 +17,7 @@ RustFlix est un **client Plex indépendant pour Windows x64**. Parcourez les fil
 
 Pour lire vos médias, connectez votre compte Plex et sélectionnez un serveur auquel vous avez accès. **Mon serveur** limite la recherche à vos bibliothèques. **Tout Plex** permet aussi de trouver des titres à ajouter à la Watchlist, même si votre serveur ne les propose pas.
 
-> **[Préversion 1.0.0 pour Windows x64](https://github.com/devnsanchez/RustFlix/releases/tag/windows-0968f5cf57ebe69d8669c900404251d714be1cb9)** · Installateur non signé, réservé aux essais sur un profil de test. RustApps conserve la version stable 0.5.7. En cas d’alerte, gardez les protections de Windows actives.
+> **[Version stable 1.0.0 pour Windows x64](https://github.com/devnsanchez/RustFlix/releases/tag/windows-0968f5cf57ebe69d8669c900404251d714be1cb9)** · Installateur non signé. Dans RustApps 1.2.15, choisissez **Installer** ou **Mettre à jour**. Pour une installation manuelle, vérifiez le SHA-256 indiqué sur la page de téléchargement. En cas d’alerte, arrêtez l’installation et gardez les protections Windows actives.
 >
 > Les [essais sur Windows Server 2025 x64](https://github.com/devnsanchez/RustFlix/actions/runs/52739354223) ont validé l’installation neuve et la mise à niveau depuis la 0.5.7 avec données fictives. La reprise sur serveur distant et le décodage matériel restent à vérifier. [Sécurité](SECURITY.md) · [Données personnelles](PRIVACY.md)
 
@@ -25,23 +25,23 @@ L’application utilise Rust, egui, OpenGL et libmpv. Elle communique directemen
 
 La barre de titre, le catalogue et les commandes de lecture reprennent le fond graphite et les commandes bleu clair de la suite. Le logo garde son rouge.
 
-### Nouveautés de la version candidate
+### Nouveautés de la version 1.0.0
 
 La fiche de saison affiche en priorité le titre de l’épisode à reprendre et la position de lecture. En fenêtre étroite, la recherche passe sous les commandes. Une mémoire tampon de 32 lignes évite de recalculer les durées des épisodes visibles.
 
 Pendant la lecture d’une copie locale, RustFlix enregistre la position en arrière-plan à la pause et par intervalles d’environ 30 secondes de progression. Après une erreur de lecture, la dernière position valide permet de reprendre. La comparaison avec Plex reste manuelle. [Notices des composants de protection](packaging/LICENCES.txt)
 
-La version 0.5.7 facilite la reprise d’une série entre deux épisodes et améliore le chargement des affiches lorsque vous changez rapidement de page. Les [mesures sur les affiches](qa/PERFORMANCES-0.5.7.md) complètent les [essais sur les longues saisons et les téléchargements](qa/PERFORMANCES-0.5.6.md).
+Depuis la 0.5.7, RustFlix facilite la reprise entre deux épisodes et charge les affiches même lors des changements rapides de page. Les [mesures sur les affiches](qa/PERFORMANCES-0.5.7.md) complètent les [essais sur les longues saisons et les téléchargements](qa/PERFORMANCES-0.5.6.md).
 
 ## Démarrer
 
 Une seconde ouverture réutilise le lecteur de votre session Windows, y compris depuis la zone de notification. La lecture et les transferts continuent. Le mode de mesure isolé reste indépendant.
 
-La [page de téléchargement](https://github.com/devnsanchez/RustFlix/releases/latest) propose la dernière stable. Ce guide décrit la préversion 1.0.0 liée en début de page. Installer le MSI Windows x64 publié, puis ouvrir **RustFlix** depuis le menu Démarrer.
+Installez le [MSI Windows x64](https://github.com/devnsanchez/RustFlix/releases/latest), puis ouvrez **RustFlix** depuis le menu Démarrer.
 
 RustFlix succède à Luma Plex. Depuis la version 0.5.1, le MSI installe `%LOCALAPPDATA%\Programs\RustFlix\RustFlix.exe` et recrée le raccourci du menu Démarrer. Lors de la mise à niveau, il reprend le démarrage Windows si la commande enregistrée correspond exactement à l’ancienne installation de `Luma Plex\Luma.exe`. Une commande personnalisée reste intacte. Pensez à repointer vos raccourcis personnels vers le nouveau fichier.
 
-Les profils, réglages et téléchargements conservent leurs emplacements. L’identifiant RustPilot reste `luma`. Le nom prévu pour le MSI est `RustPilot-luma-1.0.0-windows-x64.msi`.
+Les profils, réglages et téléchargements conservent leurs emplacements. L’identifiant RustPilot reste `luma`. Le MSI de la version 1.0.0 est `RustPilot-luma-1.0.0-windows-x64.msi`.
 
 1. Si nécessaire, cliquer sur **Associer mon compte** puis scanner le QR code ou saisir le code sur [plex.tv/link](https://plex.tv/link) depuis un téléphone. La page d’autorisation de Plex est la seule étape qui requiert un navigateur sur l’un des appareils.
 2. Choisir le profil Plex Home. Pour ouvrir directement un profil protégé aux prochains démarrages, saisir son PIN, cocher **Mémoriser mon choix** et valider. Toute personne utilisant cette session Windows pourra alors ouvrir ce profil sans PIN.
