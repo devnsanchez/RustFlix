@@ -10,6 +10,10 @@ RustFlix is an independent Plex client for Windows x64. Browse a server you can 
 
 ![Fictional series Rivages with the second episode ready to resume at 15 minutes and 41 seconds.](docs/apercus/saison.png)
 
+## Remote playback in 1.3.1
+
+For on-demand playback over a remote Plex connection, RustFlix buffers up to 30 seconds in the background, capped at 128 MiB of compressed packets. Reduced memory mode limits this to 12 seconds and 24 MiB. On a direct stream, the relay can retry the missing bytes once if the server confirms the file is unchanged. For sustained bandwidth issues, choose a lower bitrate on the title page.
+
 ## Navigate the catalog in 1.3.0
 
 Use the arrows on a home row to browse loaded titles. Choose **Tout voir** to open the full list. **Ctrl + F** and **Ctrl + K** select the search text. The cross clears it without leaving the current page.

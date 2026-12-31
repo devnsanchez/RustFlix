@@ -301,11 +301,7 @@ impl Resource {
                 machine: self.client_identifier.clone(),
                 owned: self.owned,
                 downloads: DownloadAccess::Unconfirmed,
-                mode: match route {
-                    Route::Local => "Réseau local",
-                    Route::Remote => "À distance",
-                    Route::Relay => "Relais",
-                },
+                route,
             };
             let tx = tx.clone();
             let (downloads, sync) = (self.allow_downloads, self.allow_sync);
@@ -390,7 +386,7 @@ pub struct Server {
     base: String,
     device: String,
     token: String,
-    pub mode: &'static str,
+    route: Route,
     pub machine: String,
     pub owned: bool,
     downloads: DownloadAccess,
@@ -483,6 +479,18 @@ fn denies_downloads(info: &Value) -> bool {
 }
 
 impl Server {
+    pub fn mode(&self) -> &'static str {
+        match self.route {
+            Route::Local => "Réseau local",
+            Route::Remote => "À distance",
+            Route::Relay => "Relais",
+        }
+    }
+
+    pub fn is_remote(&self) -> bool {
+        matches!(self.route, Route::Remote | Route::Relay)
+    }
+
     fn probe(
         mut self,
         downloads: Option<bool>,
@@ -528,7 +536,7 @@ impl Server {
             base: base.into(),
             device: "test".into(),
             token: token.into(),
-            mode: "Test",
+            route: Route::Local,
             machine: "testmachine".into(),
             owned: true,
             downloads: DownloadAccess::Profile,
@@ -748,13 +756,24 @@ mod tests {
         tx.send((
             Route::Remote,
             Ok(Server {
-                mode: "À distance",
+                route: Route::Remote,
                 ..server
             }),
         ))
         .unwrap();
         drop(tx);
-        assert_eq!(select_server(rx, false).unwrap().mode, "À distance");
+        let selected = select_server(rx, false).unwrap();
+        assert_eq!(selected.mode(), "À distance");
+        assert!(selected.is_remote());
+    }
+
+    #[test]
+    fn both_wan_routes_use_the_remote_buffer() {
+        let mut server = Server::local("http://127.0.0.1:1", "fixture");
+        assert!(!server.is_remote());
+        server.route = Route::Relay;
+        assert!(server.is_remote());
+        assert_eq!(server.mode(), "Relais");
     }
 
     #[test]

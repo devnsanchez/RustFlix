@@ -51,6 +51,9 @@ pub struct PlaybackOptions {
     pub next_title: Option<String>,
     #[serde(skip)]
     pub live: bool,
+    // Chosen from the Plex route for this queue. All URLs seen by mpv are loopback.
+    #[serde(skip)]
+    pub(crate) distant_server: bool,
     pub software_decoding: bool,
     pub fullscreen: bool,
     pub original_audio: bool,
@@ -58,6 +61,49 @@ pub struct PlaybackOptions {
     pub no_subtitles: bool,
     pub small_cache: bool,
     pub skip_intro: bool,
+}
+
+pub(crate) struct ReadAhead {
+    pub seconds: u8,
+    pub mib: u8,
+}
+
+impl ReadAhead {
+    pub fn distant(small: bool) -> Self {
+        if small {
+            Self {
+                seconds: 12,
+                mib: 24,
+            }
+        } else {
+            Self {
+                seconds: 30,
+                mib: 128,
+            }
+        }
+    }
+}
+
+impl PlaybackOptions {
+    fn distant_vod(&self) -> bool {
+        self.distant_server && !self.live
+    }
+
+    fn read_ahead(&self) -> ReadAhead {
+        if self.distant_vod() {
+            ReadAhead::distant(self.small_cache)
+        } else if self.small_cache {
+            ReadAhead {
+                seconds: 6,
+                mib: 24,
+            }
+        } else {
+            ReadAhead {
+                seconds: 10,
+                mib: 64,
+            }
+        }
+    }
 }
 
 fn original_track(tracks: &[u8]) -> Option<u64> {
@@ -212,11 +258,24 @@ impl Player {
         options: &PlaybackOptions,
     ) -> Result<(), String> {
         // These budgets cover compressed packets, not GPU textures or decoded frames.
-        let (ahead, back, seconds) = if options.small_cache {
-            (c"24MiB", c"4MiB", c"6")
+        let limits = options.read_ahead();
+        let ahead = CString::new(format!("{}MiB", limits.mib)).unwrap();
+        let seconds = CString::new(limits.seconds.to_string()).unwrap();
+        let back = if options.small_cache {
+            c"4MiB"
         } else {
-            (c"64MiB", c"8MiB", c"10")
+            c"8MiB"
         };
+        if options.distant_vod() {
+            // Build up spare time in the background. Only wait for a refill
+            // after an underrun, never on every start or seek.
+            self.option(c"cache", c"yes")?;
+            self.option(c"cache-pause", c"yes")?;
+            self.option(c"cache-pause-initial", c"no")?;
+            self.option(c"cache-pause-wait", c"2")?;
+        }
+        // Let the relay complete its 30 s read before abandoning the socket.
+        let timeout = if options.distant_vod() { c"35" } else { c"15" };
         for (name, value) in [
             (c"config", c"no"),
             (c"terminal", c"no"),
@@ -228,15 +287,15 @@ impl Player {
             (c"save-watch-history", c"no"),
             (c"save-position-on-quit", c"no"),
             (c"resume-playback", c"no"),
-            (c"network-timeout", c"15"),
+            (c"network-timeout", timeout),
             (c"curl-max-redirects", c"0"),
             (c"curl-buffer-size", c"1MiB"),
             (c"cache-on-disk", c"no"),
             (c"demuxer-donate-buffer", c"no"),
-            (c"demuxer-max-bytes", ahead),
+            (c"demuxer-max-bytes", &ahead),
             (c"demuxer-max-back-bytes", back),
-            (c"demuxer-readahead-secs", seconds),
-            (c"cache-secs", seconds),
+            (c"demuxer-readahead-secs", &seconds),
+            (c"cache-secs", &seconds),
             (c"input-default-bindings", c"yes"),
             (c"input-vo-keyboard", c"yes"),
             (c"input-cursor", c"yes"),
@@ -921,6 +980,29 @@ fn play_inner(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_ahead_is_bounded_and_only_extends_remote_on_demand_playback() {
+        for (small, local, distant) in [(false, (10, 64), (30, 128)), (true, (6, 24), (12, 24))] {
+            let mut opts = PlaybackOptions {
+                small_cache: small,
+                ..Default::default()
+            };
+            let limits = |opts: &PlaybackOptions| {
+                let ahead = opts.read_ahead();
+                (ahead.seconds, ahead.mib)
+            };
+            assert_eq!(limits(&opts), local);
+            opts.distant_server = true;
+            assert_eq!(limits(&opts), distant);
+            opts.live = true;
+            assert_eq!(limits(&opts), local);
+            let restored: PlaybackOptions =
+                serde_json::from_value(serde_json::to_value(opts).unwrap()).unwrap();
+            assert!(!restored.live && !restored.distant_server);
+            assert_eq!(limits(&restored), local);
+        }
+    }
 
     #[test]
     fn only_a_local_relay_can_feed_the_native_player() {

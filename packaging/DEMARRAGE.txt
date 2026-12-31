@@ -173,10 +173,13 @@ Hors ligne
 Consommation
 
 Le moteur est chargé à la première lecture. L’accélération matérielle est
-utilisée si possible. Réglages > Mémoire > Réduire les mémoires tampons
-réduit le cache d’affiches de 32 à 16 Mio et la lecture anticipée de 64 à
-24 Mio. En cas de coupures, désactive cette option. Les réglages du lecteur
-s’appliquent à l’ouverture du prochain média ou de la prochaine file.
+utilisée si possible. Pour une vidéo à la demande sur un serveur distant,
+le lecteur peut prendre jusqu’à 30 s d’avance dans la limite de 128 Mio.
+Réglages > Mémoire > Réduire les mémoires tampons limite cette avance à
+12 s et 24 Mio et réduit le cache d’affiches de 32 à 16 Mio. En cas de
+coupures, désactive cette option. Si elles persistent, essaie un débit
+plus faible sur la fiche du titre. Ces réglages s’appliquent à la
+prochaine lecture.
 
 La lecture utilise tes bibliothèques personnelles et tes copies locales.
 La recherche « Tout Plex » dépend des titres référencés par Plex pour ton

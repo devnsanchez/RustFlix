@@ -522,17 +522,19 @@ impl Luma {
                 "Réduire les mémoires tampons",
             )
             .changed();
-        let (buffer, cache) = if self.settings.small_cache {
-            (24, 16)
-        } else {
-            (64, 32)
-        };
+        let ahead = crate::player::ReadAhead::distant(self.settings.small_cache);
+        let cache = if self.settings.small_cache { 16 } else { 32 };
         let used = format!("{:.1}", self.art.size_mib()).replace('.', ",");
         let info = format!(
-            "Lecture anticipée jusqu’à {buffer} Mio. Cache des affiches de {cache} Mio, dont {used} Mio utilisés."
+            "À distance, le lecteur peut prendre jusqu’à {} s d’avance dans la limite de {} Mio. Affiches : {used} Mio utilisés sur {cache} Mio.",
+            ahead.seconds, ahead.mib
         );
         ui.label(RichText::new(info).color(DIM));
-        let hint = "Le mode réduit convient aux connexions stables. En cas de coupures, désactivez-le. Les réglages du lecteur s’appliquent à la prochaine lecture.";
+        let hint = if self.settings.small_cache {
+            "En cas de coupures, décochez cette option pour augmenter la réserve dès la prochaine lecture."
+        } else {
+            "Si les coupures persistent, essayez un débit plus faible sur la fiche du titre."
+        };
         ui.label(RichText::new(hint).size(14.).color(DIM));
         if changed {
             let result = serde_json::to_vec_pretty(&self.settings)

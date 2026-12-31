@@ -60,6 +60,7 @@ impl Transport<'_> {
                     "control_count":self.hits.len(),
                     "previous_title":self.options.previous_title,"download_available":self.options.download_available,
                     "paused":p.flag(c"pause"), "buffering":p.flag(c"paused-for-cache"), "seekable":seekable,
+                    "buffered_ms":p.milliseconds(c"demuxer-cache-duration"),
                     "position_ms":p.milliseconds(c"time-pos"), "duration_ms":p.milliseconds(c"duration"),
                     "speed":p.number(c"speed"), "volume":p.number(c"volume"), "muted":p.flag(c"mute"),
                     "fullscreen":self.is_fullscreen(p), "audio_id":p.number(c"aid").map(|v|v as i64),

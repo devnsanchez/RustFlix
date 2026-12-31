@@ -799,7 +799,14 @@ impl Transport<'_> {
         self.transport(c, y);
         self.tools(c, margin, y);
         if self.buffering {
-            bubble(c, c.w / 2., c.h * 0.46, "Mise en mémoire tampon…");
+            let progress;
+            let label = if let Some(percent) = self.buffer_percent {
+                progress = format!("Mise en mémoire tampon · {percent} %");
+                &progress
+            } else {
+                "Mise en mémoire tampon…"
+            };
+            bubble(c, c.w / 2., c.h * 0.46, label);
         } else if let Some((at, text)) = &self.feedback
             && at.elapsed().as_millis() < 650
         {
@@ -851,6 +858,24 @@ mod tests {
         ui.seekable = true;
         ui.speed = 1.25;
         ui
+    }
+
+    #[test]
+    fn refill_progress_is_shown_only_while_buffering() {
+        let options = PlaybackOptions::default();
+        let mut ui = controls(&options);
+        for (waiting, percent, expected) in [
+            (true, Some(37), "Mise en mémoire tampon · 37 %"),
+            (true, None, "Mise en mémoire tampon…"),
+            (false, Some(37), ""),
+        ] {
+            ui.buffering = waiting;
+            ui.buffer_percent = percent;
+            let mut canvas = Canvas::new(720., 400., 1.);
+            ui.draw(&mut canvas, 0);
+            assert_eq!(canvas.events.contains("Mise en mémoire tampon"), waiting);
+            assert!(canvas.events.contains(expected));
+        }
     }
 
     #[test]

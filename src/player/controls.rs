@@ -190,6 +190,7 @@ pub(super) struct Transport<'a> {
     external: Vec<String>,
     sub_pos: Option<f64>,
     buffering: bool,
+    buffer_percent: Option<u8>,
     offsets: [f64; 3],
     last_overlay: String,
     feedback: Option<(Instant, String)>,
@@ -265,6 +266,7 @@ impl<'a> Transport<'a> {
             sub: 0,
             sub_pos: None,
             buffering: false,
+            buffer_percent: None,
             offsets: [0., 0., 1.],
             last_overlay: String::new(),
             feedback: None,
@@ -638,6 +640,13 @@ impl<'a> Transport<'a> {
             self.touched = Instant::now();
         }
         self.buffering = buffering;
+        self.buffer_percent = if buffering {
+            p.number(c"cache-buffering-state")
+                .filter(|value| (0.0..=100.0).contains(value))
+                .map(|value| value as u8)
+        } else {
+            None
+        };
         let fade = if self.visible() {
             1.
         } else {

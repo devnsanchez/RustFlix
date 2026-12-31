@@ -398,7 +398,7 @@ impl Backend {
             None
         };
         server.restrict_downloads(local.is_some());
-        let info = json!({"name":name,"mode":server.mode,"sections":sections,
+        let info = json!({"name":name,"mode":server.mode(),"sections":sections,
             "downloadAccess":server.download_access(),
             "downloadError":server.download_access().problem(),
             "profileProtected":self.account.profile_protected,
@@ -775,6 +775,7 @@ impl Service {
                     // A next page enables Skip without fetching it just to show a title.
                     let remote = matches!(&source, Source::Remote(_));
                     let current = PlaybackOptions {
+                        distant_server: matches!(&source, Source::Remote(server) if server.is_remote()),
                         previous_request: Some(previous_request.clone()),
                         previous_title,
                         download_item: remote.then(|| item.download_item()),

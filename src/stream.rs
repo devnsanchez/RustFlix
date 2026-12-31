@@ -4,7 +4,7 @@ use crate::{
     relay::{Listener, Signal},
     server::Server,
 };
-use reqwest::{Method, StatusCode, header};
+use reqwest::{Method, StatusCode, blocking::Response, header};
 use std::{
     io::{self, Read, Write},
     net::{Shutdown, TcpStream},
@@ -25,6 +25,82 @@ struct Relay {
     path: String,
     host: String,
     route: String,
+}
+
+// Never splice two versions of a film. Only a known byte interval and a
+// validator suitable for If-Range allow a retry on the same connection.
+#[derive(PartialEq)]
+struct Segment {
+    first: u64,
+    last: u64,
+    total: u64,
+    validator: header::HeaderValue,
+}
+
+impl Segment {
+    fn identify(status: StatusCode, headers: &header::HeaderMap) -> Option<Self> {
+        let single = |name| {
+            let mut values = headers.get_all(name).iter();
+            let value = values.next()?;
+            values.next().is_none().then_some(value)
+        };
+        if headers.contains_key(header::TRANSFER_ENCODING)
+            || (headers.contains_key(header::CONTENT_ENCODING)
+                && single(header::CONTENT_ENCODING)? != "identity")
+        {
+            return None;
+        }
+        let validator = if headers.contains_key(header::ETAG) {
+            let tag = single(header::ETAG)?;
+            let inner = tag.to_str().ok()?.strip_prefix('"')?.strip_suffix('"')?;
+            if inner.bytes().any(|b| b <= b' ' || b == b'"') {
+                return None;
+            }
+            tag
+        } else {
+            // A recent Last-Modified can cover multiple revisions in a second.
+            let date = |v: &header::HeaderValue| {
+                chrono::DateTime::parse_from_rfc2822(v.to_str().ok()?).ok()
+            };
+            let modified = single(header::LAST_MODIFIED)?;
+            if (date(single(header::DATE)?)? - date(modified)?).num_seconds() < 60 {
+                return None;
+            }
+            modified
+        };
+        let number = |s: &str| {
+            if s.bytes().all(|b| b.is_ascii_digit()) {
+                s.parse::<u64>().ok()
+            } else {
+                None
+            }
+        };
+        let length = number(single(header::CONTENT_LENGTH)?.to_str().ok()?)?;
+        let (first, last, total) = match status {
+            StatusCode::OK if !headers.contains_key(header::CONTENT_RANGE) => {
+                (0, length.checked_sub(1)?, length)
+            }
+            StatusCode::PARTIAL_CONTENT => {
+                let range = single(header::CONTENT_RANGE)?
+                    .to_str()
+                    .ok()?
+                    .strip_prefix("bytes ")?;
+                let (bounds, total) = range.split_once('/')?;
+                let (first, last) = bounds.split_once('-')?;
+                (number(first)?, number(last)?, number(total)?)
+            }
+            _ => return None,
+        };
+        if first > last || last >= total || last - first + 1 != length {
+            return None;
+        }
+        Some(Self {
+            first,
+            last,
+            total,
+            validator: validator.clone(),
+        })
+    }
 }
 
 impl Stream {
@@ -159,15 +235,58 @@ impl Relay {
         (&*local()?).write_all(&headers)?;
         if !head && !unsatisfied {
             let mut chunk = [0; 65536];
+            let expected = response.content_length();
+            let mut sent = 0;
+            let mut retried = false;
             loop {
-                let n = response.read(&mut chunk)?;
-                if n == 0 {
-                    break;
+                let failure = match response.read(&mut chunk) {
+                    Ok(0) if expected.is_some_and(|len| sent < len) => {
+                        io::ErrorKind::UnexpectedEof.into()
+                    }
+                    Ok(0) => break,
+                    Ok(n) => {
+                        (&*local()?).write_all(&chunk[..n])?;
+                        sent += n as u64;
+                        continue;
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(e) => e,
+                };
+                // Retry a truncated body just once, never a local write failure.
+                if retried || sent == 0 || peer.strong_count() == 0 {
+                    return Err(failure);
                 }
-                (&*local()?).write_all(&chunk[..n])?;
+                response = self.resume(response, sent).ok_or(failure)?;
+                retried = true;
+            }
+            // Without a length, the player needs EOF to consume the response.
+            // Send it before finish() waits for the client to disconnect.
+            if !response.headers().contains_key(header::CONTENT_LENGTH) {
+                local()?.shutdown(Shutdown::Write)?;
             }
         }
         Ok(())
+    }
+
+    fn resume(&self, original: Response, sent: u64) -> Option<Response> {
+        let mut rest = Segment::identify(original.status(), original.headers())?;
+        drop(original);
+        rest.first = rest.first.checked_add(sent)?;
+        if rest.first > rest.last {
+            return None;
+        }
+        let reply = self
+            .server
+            .request(Method::GET, &self.path)
+            .ok()?
+            .header(header::ACCEPT_ENCODING, "identity")
+            .header(header::RANGE, format!("bytes={}-{}", rest.first, rest.last))
+            .header(header::IF_RANGE, rest.validator.clone())
+            .send()
+            .ok()?;
+        (reply.status() == StatusCode::PARTIAL_CONTENT
+            && Segment::identify(reply.status(), reply.headers())? == rest)
+            .then_some(reply)
     }
 }
 
@@ -366,6 +485,177 @@ mod tests {
         assert!(request.contains("range: bytes=3-5"));
         assert!(request.contains("x-plex-token: fictional"));
         assert!(!request.contains("ignored"));
+    }
+
+    #[test]
+    fn interrupted_playback_resumes_only_the_exact_remaining_bytes() {
+        for (start, tail, expected) in [
+            (
+                0,
+                "206 Partial Content\r\nContent-Range: bytes 2-4/5\r\nETag: \"v1\"",
+                true,
+            ),
+            (
+                3,
+                "206 Partial Content\r\nContent-Range: bytes 5-7/20\r\nETag: \"v1\"",
+                true,
+            ),
+            (
+                3,
+                "206 Partial Content\r\nContent-Range: bytes 5-7/20\r\nETag: \"v2\"",
+                false,
+            ),
+            (
+                3,
+                "206 Partial Content\r\nContent-Range: bytes 4-6/20\r\nETag: \"v1\"",
+                false,
+            ),
+            (
+                3,
+                "206 Partial Content\r\nContent-Range: bytes 5-7/21\r\nETag: \"v1\"",
+                false,
+            ),
+            (3, "200 OK\r\nETag: \"v1\"", false),
+        ] {
+            let listener = TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, 0))
+                .or_else(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))
+                .unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            let stream = Stream::open(Server::local(&base, "fictional"), PART.into()).unwrap();
+            let (received, prefix) = mpsc::channel();
+            let upstream = thread::spawn(move || {
+                let first = if start == 0 {
+                    "200 OK"
+                } else {
+                    "206 Partial Content\r\nContent-Range: bytes 3-7/20"
+                };
+                let send = |status: &str, body: &str, size: usize| {
+                    listener.set_nonblocking(true).unwrap();
+                    let deadline = Instant::now() + WAIT;
+                    let mut socket = loop {
+                        match listener.accept() {
+                            Ok((socket, _)) => break socket,
+                            Err(e)
+                                if e.kind() == io::ErrorKind::WouldBlock
+                                    && Instant::now() < deadline =>
+                            {
+                                thread::sleep(Duration::from_millis(2))
+                            }
+                            Err(e) => panic!("missing request: {e}"),
+                        }
+                    };
+                    socket.set_nonblocking(false).unwrap();
+                    socket.set_read_timeout(Some(WAIT)).unwrap();
+                    let request = read_headers(&mut BufReader::new(&socket));
+                    write!(socket, "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {size}\r\n\r\n{body}").unwrap();
+                    if body.len() < size {
+                        // Cut the upstream socket only once the player has
+                        // actually consumed the prefix we want to resume.
+                        prefix.recv_timeout(WAIT).unwrap();
+                        socket.shutdown(Shutdown::Write).unwrap();
+                    }
+                    finish(&socket);
+                    request.to_ascii_lowercase()
+                };
+                send(&format!("{first}\r\nETag: \"v1\""), "ab", 5);
+                let request = send(tail, "cde", 3);
+                assert!(request.contains("if-range: \"v1\""));
+                assert!(request.contains(&format!("range: bytes={}-{}", start + 2, start + 4)));
+            });
+            let mut request = client().get(stream.url());
+            if start != 0 {
+                request = request.header(header::RANGE, "bytes=3-7");
+            }
+            let mut reply = request.send().unwrap();
+            assert!(!reply.headers().contains_key(header::ETAG));
+            let mut body = vec![0; 2];
+            reply.read_exact(&mut body).unwrap();
+            assert_eq!(body, b"ab");
+            received.send(()).unwrap();
+            let result = reply.read_to_end(&mut body);
+            upstream.join().unwrap();
+            if expected {
+                result.unwrap();
+                assert_eq!(body, b"abcde");
+            } else {
+                assert!(result.is_err());
+                assert_eq!(body, b"ab");
+            }
+        }
+    }
+
+    #[test]
+    fn ambiguous_sources_are_never_combined() {
+        use header::*;
+        let mut h = HeaderMap::new();
+        h.insert(CONTENT_LENGTH, HeaderValue::from_static("50"));
+        let identified = |headers: &HeaderMap| Segment::identify(StatusCode::OK, headers).is_some();
+        assert!(!identified(&h));
+        h.insert(
+            LAST_MODIFIED,
+            HeaderValue::from_static("Wed, 21 Oct 2015 07:28:00 GMT"),
+        );
+        assert!(!identified(&h));
+        h.insert(
+            DATE,
+            HeaderValue::from_static("Wed, 21 Oct 2015 07:28:03 GMT"),
+        );
+        assert!(!identified(&h));
+        h.insert(
+            DATE,
+            HeaderValue::from_static("Wed, 21 Oct 2015 07:30:00 GMT"),
+        );
+        assert!(identified(&h));
+        h.insert(ETAG, HeaderValue::from_static("W/\"v1\""));
+        assert!(!identified(&h));
+        h.insert(ETAG, HeaderValue::from_static("\"v1\""));
+        assert!(identified(&h));
+        h.append(ETAG, HeaderValue::from_static("\"v2\""));
+        assert!(!identified(&h));
+        h.remove(ETAG);
+        h.insert(CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+        assert!(!identified(&h));
+        h.remove(CONTENT_ENCODING);
+        for range in [
+            "bytes 1-50/*",
+            "bytes 9-5/20",
+            "bytes 0-48/50",
+            "bytes 0-49/49",
+            "bytes 0-18446744073709551615/18446744073709551615",
+        ] {
+            h.insert(CONTENT_RANGE, HeaderValue::from_static(range));
+            assert!(Segment::identify(StatusCode::PARTIAL_CONTENT, &h).is_none());
+        }
+    }
+
+    #[test]
+    fn close_delimited_response_signals_eof_before_waiting_for_client() {
+        let (stream, upstream) =
+            mock("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nend\r\n0\r\n\r\n");
+        let url = reqwest::Url::parse(stream.url()).unwrap();
+        let host = format!("127.0.0.1:{}", url.port().unwrap());
+        let mut socket = TcpStream::connect(&host).unwrap();
+        socket.set_read_timeout(Some(WAIT)).unwrap();
+        write!(
+            socket,
+            "GET {} HTTP/1.1\r\nHost: {host}\r\n\r\n",
+            url.path()
+        )
+        .unwrap();
+        let mut client = BufReader::new(socket);
+        assert!(read_headers(&mut client).starts_with("HTTP/1.1 200"));
+        let mut body = [0; 3];
+        client.read_exact(&mut body).unwrap();
+        assert_eq!(&body, b"end");
+        // Keep the client's write side open. It must see EOF before the
+        // relay's 750 ms grace period, independent of thread teardown.
+        client
+            .get_ref()
+            .set_read_timeout(Some(Duration::from_millis(500)))
+            .unwrap();
+        assert_eq!(client.read(&mut body).unwrap(), 0);
+        drop(client);
+        upstream.join().unwrap();
     }
 
     #[test]
