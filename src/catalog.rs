@@ -262,17 +262,18 @@ pub(super) fn nav_row(ui: &mut Ui, key: &str, symbol: &str, title: &str, active:
     response.widget_info(|| {
         WidgetInfo::selected(WidgetType::SelectableLabel, ui.is_enabled(), active, title)
     });
+    let over = response.hovered() || response.has_focus();
     let color = if active {
         ACCENT
-    } else if response.hovered() {
+    } else if over {
         FG
     } else {
         DIM
     };
     if active {
         selection(ui, r, false);
-    } else if response.hovered() {
-        ui.painter().rect_filled(r, 6, HOVER);
+    } else if over {
+        ui.painter().rect_filled(r, 7, HOVER);
     }
     icon(ui, r.left_center() + vec2(23., 0.), symbol, 17., color);
     clipped(
@@ -298,17 +299,7 @@ impl Luma {
             return;
         }
         let stage = r;
-        // Keep the scope picker, query and search action available at high DPI.
-        let search_breakpoint = if self.info["profileRestricted"] == true {
-            810.
-        } else {
-            1000.
-        };
-        let bar_height = if !self.extra.local && stage.width() < search_breakpoint {
-            120.
-        } else {
-            72.
-        };
+        let bar_height = self.bar_height(stage.width());
         self.top(
             ui,
             area(stage.left(), stage.top(), stage.width(), bar_height),
@@ -350,6 +341,7 @@ impl Luma {
             stage.width(),
             stage.height() - bar_height - offset - bottom,
         );
+        let trail = self.breadcrumbs(ui, &mut content);
         if downloads {
             // Only completed files scroll. Keep progress and cancellation
             // available even while the local directory is being read.
@@ -405,7 +397,7 @@ impl Luma {
             {
                 scroll = scroll.vertical_scroll_offset(0.);
             }
-            scroll.show(&mut pane, |ui| {
+            let output = scroll.show(&mut pane, |ui| {
                 if downloads {
                     self.completed_downloads(ui, &data);
                     if self.view.start > 0 || data["next"].is_number() {
@@ -429,6 +421,13 @@ impl Luma {
                     self.grid_ui(ui, &data);
                 }
             });
+            if let Some(top) = trail
+                && output.state.offset.y > 120.
+                && button(ui, top, "to-top", "Haut de page", "\u{E74A}", false)
+            {
+                scroll_area::State::default().store(ui.ctx(), output.id);
+                ui.ctx().request_repaint();
+            }
         }
         self.notifications(ui, stage);
     }
@@ -904,7 +903,7 @@ impl Luma {
         let stacked = half || width < 500.;
         let height = if half {
             // Match the height of the adjacent poster shelf.
-            let (_, cw) = card_dimensions(width, true);
+            let (_, cw) = card_dimensions(width, Some(Block::RecentMovies));
             49. + ui.spacing().item_spacing.y + cw * 1.47 + 62.
         } else if stacked {
             276.
@@ -1076,7 +1075,7 @@ impl Luma {
 
     fn home_block(&mut self, ui: &mut Ui, data: &Value, block: Block, half: bool) {
         let items = block.items(data);
-        let mode = match block {
+        let (mode, index) = match block {
             Block::Banner => {
                 if !half && ui.available_width() >= 700. {
                     self.feature(ui, &items[0], false);
@@ -1085,18 +1084,71 @@ impl Luma {
                 }
                 return;
             }
-            Block::Resume => "resume",
-            Block::RecentMovies => "recent-movies",
-            Block::RecentShows => "recent-shows",
+            Block::Resume => ("resume", 0),
+            Block::RecentMovies => ("recent-movies", 1),
+            Block::RecentShows => ("recent-shows", 2),
         };
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 49.), Sense::hover());
+        let cols = card_dimensions(r.width(), Some(block)).0;
+        let start = &mut self.shelf_starts[index];
+        let last = items.len().saturating_sub(cols);
+        *start = (*start).min(last);
+        let mut right = r.right() - 150.;
+        if last > 0 {
+            let arrow = |ui: &mut Ui, x, forward, enabled| {
+                let rect = area(x, r.top() + 5., 36., 36.);
+                let mut control =
+                    ui.new_child(UiBuilder::new().id_salt((mode, forward)).max_rect(rect));
+                if !enabled {
+                    control.disable();
+                }
+                let (glyph, name) = if forward {
+                    ("\u{E76C}", "Titres suivants")
+                } else {
+                    ("\u{E76B}", "Titres précédents")
+                };
+                let response = button_response(&mut control, rect, "arrow", "", glyph, false);
+                response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, name));
+                response.on_hover_text(name).clicked()
+            };
+            if arrow(ui, right - 80., false, *start > 0) {
+                *start = shelf_step(*start, cols, items.len(), false);
+            }
+            if arrow(ui, right - 36., true, *start < last) {
+                *start = shelf_step(*start, cols, items.len(), true);
+            }
+            right -= 88.;
+            if r.width() >= 640. {
+                ui.painter().text(
+                    pos2(right - 6., r.center().y),
+                    Align2::RIGHT_CENTER,
+                    format!("{}–{} sur {}", *start + 1, *start + cols, items.len()),
+                    font(13., false),
+                    DIM,
+                );
+                right -= 112.;
+            }
+        }
+        let title_rect = area(r.left() + 30., r.top(), right - r.left() - 32., r.height());
+        let heading = hit(ui, title_rect, ("shelf", mode));
+        heading.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, block.title()));
+        let short = title_rect.width() < 246.;
         clipped(
             ui,
-            area(r.left() + 30., r.top(), r.width() - 180., r.height()),
-            block.title(),
-            if half { 16. } else { 20. },
+            title_rect,
+            match block {
+                Block::Resume if short => "En cours",
+                Block::RecentMovies if short => "Films récents",
+                Block::RecentShows if short => "Séries récentes",
+                _ => block.title(),
+            },
+            if half || short { 16. } else { 20. },
             true,
-            FG,
+            if heading.hovered() || heading.has_focus() {
+                ACCENT
+            } else {
+                FG
+            },
             1,
         );
         if button(
@@ -1106,10 +1158,11 @@ impl Luma {
             "Tout voir",
             NEXT,
             false,
-        ) {
+        ) || heading.on_hover_text(block.title()).clicked()
+        {
             self.open(View::new(mode, block.title()), true);
         }
-        self.cards(ui, items, Some(block));
+        self.cards(ui, &items[self.shelf_starts[index]..], Some(block));
         ui.add_space(12.);
     }
     fn result_scroll(&self) -> ScrollArea {
@@ -1290,7 +1343,7 @@ impl Luma {
             if current == Some(i) {
                 selection(ui, row, false);
             } else if ui.rect_contains_pointer(row) {
-                ui.painter().rect_filled(row, 6, BAR);
+                ui.painter().rect_filled(row, 6, HOVER);
             }
             // A child scope here would add spacing after the virtual list for
             // every visible row and change the scroll range while scrolling.
@@ -1304,7 +1357,7 @@ impl Luma {
                 self.download_title(m.clone());
             }
             let open = hit(ui, details, ("episode", i)).on_hover_ui(|ui| {
-                ui.label(title(m));
+                ui.label(format!("Voir la fiche · {}", title(m)));
             });
             open.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), title(m)));
             let over = open.hovered() || open.has_focus();
@@ -1355,7 +1408,7 @@ impl Luma {
                 &labels.play_id,
                 if resume { "Reprendre" } else { "Lire" },
                 if compact { "" } else { PLAY },
-                false,
+                current == Some(i),
             ) {
                 self.start_queue(Queue::from_season(&self.view, data, m));
             } else if open.clicked() {
@@ -1691,15 +1744,11 @@ impl Luma {
         let width = ui.available_width();
         let one_row = shelf.is_some();
         let wide = shelf == Some(Block::Resume);
-        let (cols, cw) = if wide {
-            let n = ((width - 44.) / 245.).round().clamp(2., 7.) as usize;
-            (n, (width - 60. - CARD_GAP * (n - 1) as f32) / n as f32)
-        } else {
-            card_dimensions(width, one_row)
-        };
-        let square = items
-            .iter()
-            .all(|m| matches!(value(m, "kind"), "artist" | "album" | "track" | "playlist"));
+        let (cols, cw) = card_dimensions(width, shelf);
+        let square = !one_row
+            && items
+                .iter()
+                .all(|m| matches!(value(m, "kind"), "artist" | "album" | "track" | "playlist"));
         let ch = if wide {
             cw * 9. / 16.
         } else if square {
@@ -1735,6 +1784,14 @@ impl Luma {
                         Sense::click(),
                     )
                     .on_hover_cursor(CursorIcon::PointingHand);
+                let action = card_action(value(m, "kind"), plex);
+                click.widget_info(|| {
+                    WidgetInfo::labeled(
+                        WidgetType::Button,
+                        ui.is_enabled(),
+                        format!("{action} · {}", title(m)),
+                    )
+                });
                 ui.painter().rect_filled(r, 5, PANEL);
                 let path = if wide {
                     ["still", "art", "thumb"]
@@ -1768,8 +1825,7 @@ impl Luma {
                 progress(ui, r, m);
                 let over = click.hovered() || click.has_focus();
                 if over {
-                    ui.painter()
-                        .rect_stroke(r, 5, Stroke::new(2_f32, FG), StrokeKind::Inside);
+                    poster_action(ui, r, action, click.is_pointer_button_down_on());
                 }
                 clipped(
                     ui,
@@ -1793,27 +1849,25 @@ impl Luma {
                     DIM,
                     1,
                 );
-                if plex {
+                if click
+                    .on_hover_ui(|ui| {
+                        ui.set_max_width(320.);
+                        ui.label(format!("{action} · {}", title(m)));
+                    })
+                    .clicked()
+                {
                     if discover {
-                        if click
-                            .on_hover_text(format!("Voir la fiche de « {} »", title(m)))
-                            .clicked()
-                        {
-                            self.show_discover_item(m);
-                        }
-                    } else if click
-                        .on_hover_text(format!("Voir la fiche de « {} »", title(m)))
-                        .clicked()
-                    {
+                        self.show_discover_item(m);
+                    } else if plex {
                         self.open_plex_title(m);
-                    }
-                    self.plex_toggle(ui, area(r.left(), r.bottom() + 55., cw, 35.), m, false);
-                } else if click.on_hover_text(title(m)).clicked() {
-                    if m["kind"] == "photo" {
+                    } else if m["kind"] == "photo" {
                         self.extra.photo = Some(value(m, "id").to_owned());
                     } else {
                         self.open(next_view(m), true);
                     }
+                }
+                if plex {
+                    self.plex_toggle(ui, area(r.left(), r.bottom() + 55., cw, 35.), m, false);
                 }
             }
         }
@@ -1822,11 +1876,21 @@ impl Luma {
 
 const CARD_GAP: f32 = 16.;
 
-fn card_dimensions(width: f32, one_row: bool) -> (usize, f32) {
-    let cols = if one_row {
-        ((width - 44.) / 140.).floor().clamp(3., 8.) as usize
+// Keep the final shelf full without losing the previous page boundary.
+fn shelf_step(start: usize, cols: usize, count: usize, forward: bool) -> usize {
+    let last = count.saturating_sub(cols);
+    if forward {
+        (start + cols).min(last)
     } else {
-        ((width - 44.) / 164.).floor().clamp(3., 10.) as usize
+        start.saturating_sub(1) / cols * cols
+    }
+}
+
+fn card_dimensions(width: f32, shelf: Option<Block>) -> (usize, f32) {
+    let cols = match shelf {
+        Some(Block::Resume) => ((width - 44.) / 245.).round().clamp(2., 7.) as usize,
+        Some(_) => ((width - 44.) / 140.).floor().clamp(3., 8.) as usize,
+        None => ((width - 44.) / 164.).floor().clamp(3., 10.) as usize,
     };
     (
         cols,
@@ -1834,9 +1898,67 @@ fn card_dimensions(width: f32, one_row: bool) -> (usize, f32) {
     )
 }
 
+fn card_action(kind: &str, plex: bool) -> &'static str {
+    match kind {
+        _ if plex => "Voir la fiche",
+        "show" => "Saisons",
+        "season" => "Épisodes",
+        "artist" => "Albums",
+        "album" => "Pistes",
+        "photo" | "playlist" | "photoalbum" | "collection" => "Ouvrir",
+        _ => "Voir la fiche",
+    }
+}
+
+pub(super) fn poster_action(ui: &Ui, r: Rect, action: &str, down: bool) {
+    ui.painter()
+        .rect_stroke(r, 5, Stroke::new(2_f32, FOCUS), StrokeKind::Outside);
+    let badge = Rect::from_center_size(
+        pos2(r.center().x, r.bottom() - 32.),
+        vec2((r.width() - 12.).min(124.), 29.),
+    );
+    ui.painter()
+        .rect_filled(badge, 6, if down { ACCENT } else { BG });
+    let color = if down { ON_ACCENT } else { FG };
+    ui.painter().text(
+        badge.center() - vec2(7., 0.),
+        Align2::CENTER_CENTER,
+        action,
+        font(12., true),
+        color,
+    );
+    icon(
+        ui,
+        badge.right_center() - vec2(13., 0.),
+        "\u{E76C}",
+        11.,
+        color,
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shelves_cover_every_item_and_return_to_the_first_group() {
+        for width in [436., 466., 820., 1000., 1280., 1920.] {
+            for block in [Block::Resume, Block::RecentMovies, Block::RecentShows] {
+                let cols = card_dimensions(width, Some(block)).0;
+                for count in 1..=64 {
+                    let mut start = 0;
+                    while start + cols < count {
+                        let next = shelf_step(start, cols, count, true);
+                        assert!(next > start && next <= start + cols);
+                        assert_eq!(shelf_step(next, cols, count, false), start);
+                        start = next;
+                    }
+                    assert_eq!(start, count.saturating_sub(cols));
+                    assert_eq!(shelf_step(start, cols, count, true), start);
+                }
+            }
+        }
+    }
     use serde_json::json;
 
     #[test]

@@ -29,6 +29,13 @@ L’application utilise Rust, egui, OpenGL et libmpv. Elle communique directemen
 
 La barre de titre, le catalogue et les commandes de lecture reprennent le fond graphite et les commandes bleu clair de la suite. Le logo garde son rouge.
 
+### Naviguer dans la version 1.3.0
+
+- **Accueil** · Les flèches d’une rangée parcourent les titres déjà chargés. **Tout voir** ou le nom de la rangée ouvre la liste complète. Survolez une affiche pour voir si elle mène à une fiche, aux saisons ou aux épisodes.
+- **Recherche** · **Ctrl + F** et **Ctrl + K** sélectionnent le texte de la recherche. La croix l’efface sans quitter la page. Pour modifier la source, choisissez **Mon serveur** ou **Tout Plex**.
+- **Retour** · Sélectionnez une étape du fil d’Ariane pour revenir directement à la série, aux résultats ou à la bibliothèque. **…** regroupe les étapes plus anciennes. Après avoir descendu une longue fiche, **Haut de page** apparaît si la largeur le permet.
+- **Lecteur** · Les menus **Audio**, **Sous-titres** et **Chapitres** affichent leurs noms lorsque la place le permet. Sélectionnez la durée pour alterner entre durée totale et temps restant.
+
 ### Distribution et filmographies dans la version 1.2.0
 
 Sur un film ou un épisode, descendez jusqu’à **Distribution** et **Équipe**. Sur une série, **Distribution et détails** mène directement au générique sous les saisons. Le générique d’un épisode peut différer de celui de la série. **Tout voir** déplie les noms supplémentaires.
@@ -107,7 +114,7 @@ RustFlix actualise la sélection toutes les 30 minutes tant que la page reste ou
 
 ## Rechercher un film et l’ajouter à la Watchlist Plex
 
-1. Appuyer sur **Ctrl + K** pour placer le curseur dans la recherche en haut de la fenêtre. Le menu **Tout Plex**, sélectionné par défaut, interroge Plex Discover. Choisir **Mon serveur** pour limiter la recherche aux bibliothèques du serveur actif.
+1. Appuyer sur **Ctrl + F** ou **Ctrl + K** pour sélectionner la recherche en haut de la fenêtre. Le menu **Tout Plex**, sélectionné par défaut, interroge Plex Discover. Choisir **Mon serveur** pour limiter la recherche aux bibliothèques du serveur actif.
 2. Saisir un titre et appuyer sur **Entrée** ou cliquer sur la loupe **Rechercher**.
 3. Dans les résultats de **Tout Plex**, utiliser le bouton **+** sous l’affiche pour ajouter le titre directement à la Watchlist. Cliquer sur l’affiche ouvre une fiche avec le synopsis, l’année et les genres lorsque Plex les fournit. La fiche propose aussi **Ajouter à la Watchlist** ou **Retirer de la Watchlist**.
 4. Choisir **Voir sur mon serveur** pour chercher une copie accessible sur le serveur actif. **Résultats** ramène à la recherche.

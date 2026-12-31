@@ -13,6 +13,8 @@ pub const DIM: Color32 = Color32::from_rgb(170, 181, 194);
 pub const FOCUS: Color32 = Color32::from_rgb(200, 229, 255);
 pub const BORDER: Color32 = Color32::from_rgb(135, 149, 165);
 pub const SELECTED: Color32 = Color32::from_rgb(40, 50, 60);
+const OUTLINE: Color32 = Color32::from_rgb(81, 95, 110);
+const PRESSED: Color32 = Color32::from_rgb(115, 177, 229);
 const BRAND_RED: Color32 = Color32::from_rgb(242, 21, 37);
 pub const ACCENT: Color32 = Color32::from_rgb(146, 200, 246);
 pub const ON_ACCENT: Color32 = Color32::from_rgb(16, 27, 37);
@@ -103,12 +105,15 @@ pub fn install(ctx: &Context) {
     visuals.override_text_color = Some(FG);
     visuals.selection.bg_fill = SELECTED;
     visuals.selection.stroke = Stroke::new(1.5_f32, ACCENT);
-    visuals.widgets.active.bg_fill = HOVER;
+    visuals.widgets.active.bg_fill = SELECTED;
     visuals.widgets.hovered.bg_fill = HOVER;
     visuals.widgets.inactive.bg_fill = PANEL;
     visuals.widgets.inactive.weak_bg_fill = PANEL;
     visuals.widgets.hovered.weak_bg_fill = HOVER;
     visuals.widgets.active.weak_bg_fill = SELECTED;
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1_f32, OUTLINE);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1_f32, BORDER);
+    visuals.widgets.active.bg_stroke = Stroke::new(1_f32, ACCENT);
     for state in [
         &mut visuals.widgets.inactive,
         &mut visuals.widgets.hovered,
@@ -275,13 +280,16 @@ pub fn fade(ui: &Ui, rect: Rect) {
 }
 pub fn selection(ui: &Ui, rect: Rect, tab: bool) {
     let p = ui.painter();
-    p.rect_filled(rect, 6, SELECTED);
+    p.rect_filled(rect, 7, SELECTED);
     let mark = if tab {
-        Rect::from_center_size(rect.center_bottom() - vec2(0., 1.), vec2(14., 2.))
+        Rect::from_center_size(
+            rect.center_bottom() - vec2(0., 1.5),
+            vec2((rect.width() * 0.46).clamp(20., 52.), 3.),
+        )
     } else {
-        Rect::from_center_size(rect.left_center() + vec2(1., 0.), vec2(2., 14.))
+        Rect::from_center_size(rect.left_center() + vec2(1.5, 0.), vec2(3., 20.))
     };
-    p.rect_filled(mark, 1, ACCENT);
+    p.rect_filled(mark, 2, ACCENT);
 }
 
 pub const PROGRESS_HEIGHT: f32 = 5.;
@@ -305,8 +313,8 @@ pub fn hit(ui: &mut Ui, rect: Rect, key: impl std::hash::Hash) -> Response {
         .on_hover_cursor(CursorIcon::PointingHand);
     if response.has_focus() {
         ui.painter().rect_stroke(
-            rect.expand(2.),
-            8,
+            rect.expand(3.),
+            10,
             Stroke::new(2_f32, FOCUS),
             StrokeKind::Inside,
         );
@@ -314,33 +322,73 @@ pub fn hit(ui: &mut Ui, rect: Rect, key: impl std::hash::Hash) -> Response {
     response
 }
 pub fn button(ui: &mut Ui, rect: Rect, key: &str, text: &str, symbol: &str, primary: bool) -> bool {
+    button_response(ui, rect, key, text, symbol, primary).clicked()
+}
+pub fn button_response(
+    ui: &mut Ui,
+    rect: Rect,
+    key: &str,
+    text: &str,
+    symbol: &str,
+    primary: bool,
+) -> Response {
     let res = hit(ui, rect, key);
     res.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), text));
-    let hover = res.hovered();
-    let (fill, color) = match (primary, hover) {
-        (true, true) => (FOCUS, ON_ACCENT),
-        (true, false) => (ACCENT, ON_ACCENT),
-        (false, true) => (HOVER, FG),
-        (false, false) => (PANEL, FG),
+    let active = res.hovered() || res.has_focus();
+    let down = res.is_pointer_button_down_on();
+    let (fill, color) = match (primary, down, active) {
+        (true, true, _) => (PRESSED, ON_ACCENT),
+        (true, false, true) => (FOCUS, ON_ACCENT),
+        (true, false, false) => (ACCENT, ON_ACCENT),
+        (false, true, _) => (SELECTED, FG),
+        (false, false, true) => (HOVER, FG),
+        (false, false, false) => (PANEL, FG),
     };
-    ui.painter().rect_filled(rect, 4, fill);
-    let offset = if symbol.is_empty() { 0. } else { 27. };
+    let stroke = if primary {
+        Stroke::NONE
+    } else {
+        Stroke::new(1_f32, if active { ACCENT } else { OUTLINE })
+    };
+    ui.painter().rect(rect, 7, fill, stroke, StrokeKind::Inside);
+    // Keep the entire label legible on compact actions before resorting to an ellipsis.
+    let width = (rect.width() - 14.).max(1.);
     let size = if rect.height() >= 45. { 16. } else { 14. };
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), font(size, true), color);
+    let layout = |size| {
+        ui.painter()
+            .layout_no_wrap(text.to_owned(), font(size, true), color)
+    };
+    let mut galley = layout(size);
+    let mut offset = if symbol.is_empty() { 0. } else { 24. };
+    if galley.size().x + offset > width && !text.is_empty() {
+        galley = layout(13.);
+        if galley.size().x + offset > width {
+            offset = 0.;
+        }
+    }
+    let y = rect.center().y + if down { 1. } else { 0. };
     let x = rect.center().x - (galley.size().x + offset) * 0.5;
     if offset > 0. {
-        icon(ui, pos2(x + 8., rect.center().y), symbol, 16., color);
+        let at = if text.is_empty() {
+            rect.center().x
+        } else {
+            x + 8.
+        };
+        icon(
+            ui,
+            pos2(at, y),
+            symbol,
+            16.,
+            if primary { color } else { ACCENT },
+        );
+    }
+    if galley.size().x > width {
+        clipped(ui, rect.shrink2(vec2(7., 0.)), text, 13., true, color, 1);
+        return res.on_hover_text(text);
     }
     ui.painter()
         .with_clip_rect(rect.intersect(ui.clip_rect()))
-        .galley(
-            pos2(x + offset, rect.center().y - galley.size().y * 0.5),
-            galley,
-            color,
-        );
-    res.clicked()
+        .galley(pos2(x + offset, y - galley.size().y * 0.5), galley, color);
+    res
 }
 pub fn tool(ui: &mut Ui, rect: Rect, hint: &str, symbol: &str) -> bool {
     tool_with_id(ui, rect, hint, symbol, hint)
@@ -354,15 +402,18 @@ pub fn tool_with_id(
 ) -> bool {
     let res = hit(ui, rect, id);
     res.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), hint));
-    if res.hovered() {
-        ui.painter().rect_filled(rect, 6, HOVER);
+    let active = res.hovered() || res.has_focus();
+    let down = res.is_pointer_button_down_on();
+    if active || down {
+        ui.painter()
+            .rect_filled(rect, 7, if down { SELECTED } else { HOVER });
     }
     icon(
         ui,
-        rect.center(),
+        rect.center() + vec2(0., if down { 1. } else { 0. }),
         symbol,
         18.,
-        if res.hovered() { ACCENT } else { DIM },
+        if active || down { ACCENT } else { PALE },
     );
     res.on_hover_text(hint).clicked()
 }

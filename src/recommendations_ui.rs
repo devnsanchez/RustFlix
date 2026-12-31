@@ -360,8 +360,7 @@ impl Luma {
             }
             let over = click.hovered() || click.has_focus();
             if over {
-                ui.painter()
-                    .rect_stroke(r, 5, Stroke::new(2_f32, ACCENT), StrokeKind::Inside);
+                catalog::poster_action(ui, r, "Voir la fiche", click.is_pointer_button_down_on());
             }
             clipped(
                 ui,

@@ -10,6 +10,12 @@ RustFlix is an independent Plex client for Windows x64. Browse a server you can 
 
 ![Fictional series Rivages with the second episode ready to resume at 15 minutes and 41 seconds.](docs/apercus/saison.png)
 
+## Navigate the catalog in 1.3.0
+
+Use the arrows on a home row to browse loaded titles. Choose **Tout voir** to open the full list. **Ctrl + F** and **Ctrl + K** select the search text. The cross clears it without leaving the current page.
+
+Select a breadcrumb above a title to return directly to the series or search results. **…** shows earlier pages. On wide windows, **Haut de page** takes you back to the top of a long page. The player also shows audio, subtitle and chapter labels when space permits.
+
 ## Explore a cast and crew
 
 On a movie or episode page, scroll to **Distribution** (cast) or **Équipe** (crew). On a series page, choose **Distribution et détails** to jump past the seasons. Select a person to see their roles, biography and credits when Plex provides them. Use **Films**, **Séries** or **Mon serveur** to filter the filmography. Titles marked **Plex** open a catalog page where you can check your server or use the Watchlist. Restricted profiles only see server results in the filmography.

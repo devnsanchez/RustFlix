@@ -14,6 +14,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "breadcrumbs.rs"]
+mod breadcrumbs;
 #[path = "catalog.rs"]
 mod catalog;
 #[path = "download_queue.rs"]
@@ -98,6 +100,7 @@ pub struct Luma {
     qr: Option<TextureHandle>,
     settings: PlaybackOptions,
     home_grid: HomeGrid,
+    shelf_starts: [usize; 3],
     grid_editor: Option<GridEditor>,
     scroll_home_to_top: bool,
     prefs: PathBuf,
@@ -187,6 +190,7 @@ impl Luma {
             settings,
             home_grid: HomeGrid::load(&dir),
             grid_editor: None,
+            shelf_starts: [0; 3],
             scroll_home_to_top: false,
             windows: windows_options::Options::load(&dir),
             prefs,
@@ -262,6 +266,7 @@ impl Luma {
         self.info = Value::Null;
         self.choices.clear();
         self.history.clear();
+        self.shelf_starts = [0; 3];
         self.search.clear();
         self.search_server = false;
         self.discover_detail = None;
@@ -1229,7 +1234,7 @@ impl eframe::App for Luma {
                 !ctx.input(|i| i.viewport().fullscreen.unwrap_or(false)),
             ));
         }
-        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+        if !ctx.memory(|m| m.any_popup_open()) && ctx.input(|i| i.key_pressed(Key::Escape)) {
             if ctx.input(|i| i.viewport().fullscreen.unwrap_or(false)) {
                 ctx.send_viewport_cmd(ViewportCommand::Fullscreen(false));
             } else if self.screen == Screen::Pair {

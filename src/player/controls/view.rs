@@ -5,13 +5,19 @@ use super::*;
 const ACCENT: &str = "F6C892";
 const FOCUS: &str = "FFE5C8";
 
+enum Face {
+    Quiet,
+    Raised,
+    Selected,
+}
+
 fn centered(x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect::from_center_size(pos2(x, y), vec2(w, h))
 }
 
 fn bubble(c: &mut Canvas, center: f32, y: f32, text: &str) {
-    let width = (text.chars().count() as f32 * 8.0 + 30.).min(c.w - 32.);
-    let x = center.clamp(16. + width / 2., c.w - 16. - width / 2.);
+    let width = (text.chars().count() as f32 * 9.0 + 30.).min(c.w - 32.);
+    let x = (center - width / 2.).clamp(16., (c.w - 16. - width).max(16.)) + width / 2.;
     c.rect((x - width / 2., y - 17., width, 34.), 8., PANEL, 0.98);
     c.text((x, y), 5, 19., BOLD, WHITE, text);
 }
@@ -46,6 +52,38 @@ impl Transport<'_> {
         rect.contains(self.pointer)
     }
 
+    fn button(
+        &mut self,
+        c: &mut Canvas,
+        rect: Rect,
+        action: Action,
+        face: Face,
+    ) -> (&'static str, bool) {
+        let hover = self.register(rect, action);
+        let pressed = hover && self.pressed.is_some_and(|h| h.action == action);
+        let (fill, opacity, ink) = if action == Action::Inactive {
+            (WHITE, 0.05, LIGHT)
+        } else if pressed {
+            (FOCUS, 1., INK)
+        } else if hover {
+            (ACCENT, 1., INK)
+        } else {
+            match face {
+                Face::Raised => (WHITE, 0.14, WHITE),
+                Face::Selected => (ACCENT, 0.24, FOCUS),
+                Face::Quiet => return (WHITE, false),
+            }
+        };
+        let r = if pressed { rect.shrink(1.5) } else { rect };
+        c.rect(
+            (r.left(), r.top(), r.width(), r.height()),
+            9.,
+            fill,
+            opacity,
+        );
+        (ink, hover)
+    }
+
     fn queue_buttons(&mut self, c: &mut Canvas, mut right: f32, y: f32) -> f32 {
         let text = c.w >= 1_000.;
         let next = self.options.next_title.as_deref();
@@ -74,30 +112,12 @@ impl Transport<'_> {
             let left = right - width;
             let center = right - width / 2.;
             // Disabled neighbours still absorb the click so the film never pauses by mistake.
-            let hover = self.register(
+            let (ink, hover) = self.button(
+                c,
                 centered(center, y, width, 40.),
                 if enabled { action } else { Action::Inactive },
+                Face::Raised,
             );
-            let lit = enabled && hover;
-            c.rect(
-                (left, y - 20., width, 40.),
-                10.,
-                if lit { ACCENT } else { WHITE },
-                if lit {
-                    1.
-                } else if enabled {
-                    0.14
-                } else {
-                    0.05
-                },
-            );
-            let ink = if lit {
-                INK
-            } else if enabled {
-                WHITE
-            } else {
-                LIGHT
-            };
             let next_side = action == Action::Next;
             let icon_x = if next_side { right - 22. } else { left + 22. };
             c.text((icon_x, y), 5, 18., ICON, ink, glyph);
@@ -136,19 +156,11 @@ impl Transport<'_> {
         let wide = c.w >= 890.;
         let y = if wide { 54. } else { 40. };
         let x = margin + 14.;
-        let hover = self.register(centered(x, y, 46., 46.), Action::Close);
+        let (ink, hover) = self.button(c, centered(x, y, 46., 46.), Action::Close, Face::Raised);
         if hover {
-            c.circle((x, y), 22., WHITE, 0.15);
-            bubble(c, x, y + 48., "Retour à la bibliothèque");
+            bubble(c, x, y + 48., "Arrêter et revenir au catalogue");
         }
-        c.text(
-            (x, y),
-            5,
-            26.,
-            ICON,
-            if hover { ACCENT } else { WHITE },
-            "\u{E72B}",
-        );
+        c.text((x, y), 5, 24., ICON, ink, "\u{E72B}");
 
         let mut right = c.w - margin;
         if self.menu.is_some() {
@@ -291,26 +303,23 @@ impl Transport<'_> {
                 );
             }
         }
-        let stamp_y = y - 26.;
+        // Keep the duration toggle entirely above the seek target, including its padding.
+        let stamp_y = y - 34.;
         c.text((margin, stamp_y), 4, 21., BOLD, WHITE, &clock(at));
         if self.duration > 0 && !self.options.live && self.menu.is_none() {
-            let hover = self.register(
-                centered(c.w - margin - 38., stamp_y, 88., 25.),
+            let x = c.w - margin - 44.;
+            let (ink, _) = self.button(
+                c,
+                centered(x, stamp_y, 104., 32.),
                 Action::Time,
+                Face::Raised,
             );
             let end = if self.remaining {
                 format!("−{}", clock(total.saturating_sub(at)))
             } else {
                 clock(total)
             };
-            c.text(
-                (c.w - margin, stamp_y),
-                6,
-                21.,
-                BOLD,
-                if hover { ACCENT } else { WHITE },
-                &end,
-            );
+            c.text((x, stamp_y), 5, 21., BOLD, ink, &end);
         }
         let chapter_at = |pos| {
             self.info
@@ -327,7 +336,7 @@ impl Transport<'_> {
             if let Some((_, ch)) = chapter_at(preview) {
                 hint.push_str(&format!("   ·   {}", shorten(&ch.title, 35)));
             }
-            bubble(c, x, y - 65., &hint);
+            bubble(c, x, y - 74., &hint);
         } else if let Some((i, ch)) = chapter_at(at)
             && self.menu.is_none()
         {
@@ -367,8 +376,13 @@ impl Transport<'_> {
         if self.seekable {
             let gap = if large { 75. } else { 57. };
             for (dx, n) in [(-gap, -10), (gap, 30)] {
-                let hover = self.register(centered(x + dx, y, 46., 48.), Action::Jump(n));
-                skip_icon(c, x + dx, y, n < 0, if hover { ACCENT } else { WHITE });
+                let (ink, _) = self.button(
+                    c,
+                    centered(x + dx, y, 46., 48.),
+                    Action::Jump(n),
+                    Face::Quiet,
+                );
+                skip_icon(c, x + dx, y, n < 0, ink);
             }
         }
     }
@@ -377,21 +391,19 @@ impl Transport<'_> {
         let label = c.w >= 1_000.;
         let width = if label { 106. } else { 44. };
         let stop = centered(margin + width / 2., y, width, 42.);
-        let hover = self.register(stop, Action::Stop);
-        c.rect(
-            (margin, stop.top(), width, stop.height()),
-            10.,
-            if hover { ACCENT } else { WHITE },
-            if hover { 1. } else { 0.14 },
-        );
-        let ink = if hover { INK } else { WHITE };
+        let (ink, _) = self.button(c, stop, Action::Stop, Face::Raised);
         c.rect((margin + 14., y - 8., 16., 16.), 2.5, ink, 1.);
         if label {
             c.text((margin + 40., y - 1.), 4, 20., BOLD, ink, "Arrêter");
         }
         let x = stop.right() + 33.;
         let silent = self.muted || self.volume <= 0.;
-        let hover = self.register(centered(x, y, 42., 44.), Action::Mute);
+        let (ink, _) = self.button(
+            c,
+            centered(x, y, 42., 44.),
+            Action::Mute,
+            if silent { Face::Selected } else { Face::Quiet },
+        );
         let glyph = if silent {
             "\u{E74F}"
         } else if self.volume < 35. {
@@ -401,14 +413,7 @@ impl Transport<'_> {
         } else {
             "\u{E995}"
         };
-        c.text(
-            (x, y),
-            5,
-            23.,
-            ICON,
-            if hover { ACCENT } else { WHITE },
-            glyph,
-        );
+        c.text((x, y), 5, 23., ICON, ink, glyph);
         let width = (c.w * 0.10).clamp(74., 128.);
         let start = x + 31.;
         let hover = self.register(centered(start + width / 2., y, width, 36.), Action::Volume)
@@ -441,74 +446,97 @@ impl Transport<'_> {
     }
 
     fn tools(&mut self, c: &mut Canvas, margin: f32, y: f32) {
-        let mut x = c.w - margin - 12.;
-        let spacing = (c.w / 17.).clamp(36., 54.);
-        let speed = speed_label(self.speed);
-        for (action, icon, show) in [
+        let mut right = c.w - margin;
+        let spacing = (c.w / 17.).clamp(37., 52.);
+        let speed = speed_label((self.speed * 100.).round() / 100.);
+        let speed_width = if speed.chars().count() > 3 { 16. } else { 0. };
+        let tools = [
             (
                 Action::Full,
                 if self.full { "\u{E73F}" } else { "\u{E740}" },
+                "",
+                spacing,
                 true,
             ),
-            (Action::Menu(Menu::Speed), &speed, !self.options.live),
+            (
+                Action::Menu(Menu::Speed),
+                &speed,
+                "",
+                spacing + speed_width,
+                !self.options.live,
+            ),
             (
                 Action::Menu(Menu::Captions),
                 "\u{E7F0}",
+                "Sous-titres",
+                134.,
                 !self.info.subs.is_empty() || !self.external.is_empty(),
             ),
             (
                 Action::Menu(Menu::Audio),
                 "\u{E7F6}",
+                "Audio",
+                94.,
                 !self.info.audio.is_empty(),
             ),
             (
                 Action::Menu(Menu::Chapters),
                 "\u{E8FD}",
+                "Chapitres",
+                122.,
                 self.seekable && !self.info.chapters.is_empty(),
             ),
-        ] {
+        ];
+        // Fit all available labels together, leaving space for the centred 30 s jump.
+        let needed: f32 = tools.iter().filter(|t| t.4).map(|t| t.3).sum();
+        let labels = right - needed >= c.w / 2. + if self.seekable { 112. } else { 48. };
+        for (action, icon, label, slot, show) in tools {
             if !show {
                 continue;
             }
             let rate = action == Action::Menu(Menu::Speed);
-            let pad = if rate && speed.chars().count() > 3 {
-                8.
+            let slot = if labels || rate { slot } else { spacing };
+            let rect = centered(right - slot / 2., y, slot - 3., 44.);
+            let selected = matches!(action, Action::Menu(m) if self.menu == Some(m));
+            let face = if selected {
+                Face::Selected
+            } else if labels && !label.is_empty() {
+                Face::Raised
             } else {
-                0.
+                Face::Quiet
             };
-            x -= pad;
-            let hover = self.register(centered(x, y, spacing.min(46.) + pad * 2., 44.), action);
-            let selected = matches!(action,Action::Menu(m) if self.menu==Some(m));
-            if hover || selected {
-                c.rect(
-                    (
-                        x - spacing.min(42.) / 2. - pad,
-                        y - 21.,
-                        spacing.min(42.) + pad * 2.,
-                        42.,
-                    ),
-                    9.,
-                    WHITE,
-                    0.13,
-                );
-            }
-            let color = if hover || selected || rate && self.speed != 1. {
+            let (ink, hover) = self.button(c, rect, action, face);
+            let color = if rate && self.speed != 1. && !hover {
                 ACCENT
             } else {
-                WHITE
+                ink
+            };
+            let show_label = labels && !label.is_empty();
+            let x = if show_label {
+                rect.left() + 21.
+            } else {
+                rect.center().x
             };
             c.text(
                 (x, y),
                 5,
-                if rate { 22. } else { 23. },
+                if rate || show_label { 20. } else { 23. },
                 if rate { BOLD } else { ICON },
                 color,
                 icon,
             );
-            if self.sub > 0 && action == Action::Menu(Menu::Captions) {
-                c.rect((x - 8., y + 16., 16., 2.5), 1., ACCENT, 1.);
+            if show_label {
+                c.text((x + 18., y - 1.), 4, 18., BOLD, color, label);
             }
-            x -= spacing + pad;
+            if self.sub > 0 && action == Action::Menu(Menu::Captions) {
+                c.rect(
+                    (x - 8., y + 16., 16., 2.5),
+                    1.,
+                    if hover { INK } else { ACCENT },
+                    1.,
+                );
+            }
+            right -= slot;
         }
     }
 
@@ -519,20 +547,22 @@ impl Transport<'_> {
             Action::Jump(_) => "Avancer de 30 s  ·  →",
             Action::Play if self.paused => "Lecture  ·  Espace",
             Action::Play => "Pause  ·  Espace",
-            Action::Stop => "Arrêter la lecture  ·  Q",
+            Action::Stop => "Arrêter la lecture et la file  ·  Q",
+            Action::Mute if self.volume <= 0. => "Rétablir le son à 25 %  ·  M",
             Action::Mute if self.muted => "Réactiver le son  ·  M",
             Action::Mute => "Couper le son  ·  M",
-            Action::Full if self.full => "Quitter le plein écran  ·  F",
-            Action::Full => "Plein écran  ·  F",
+            Action::Volume => "Volume  ·  ↑  ↓",
+            Action::Full if self.full => "Quitter le plein écran  ·  F ou F11",
+            Action::Full => "Plein écran  ·  F ou F11",
             Action::Menu(Menu::Speed) => "Vitesse de lecture",
             Action::Menu(Menu::Chapters) => "Chapitres",
             Action::Menu(Menu::Audio) => "Piste audio",
-            Action::Menu(Menu::Captions) => "Sous-titres  ·  J",
+            Action::Menu(Menu::Captions) => "Changer de sous-titres  ·  J ou Maj + J",
             Action::Time if self.remaining => "Afficher la durée",
             Action::Time => "Afficher le temps restant",
             _ => return,
         };
-        bubble(c, hit.rect.center().x, y - 63., label);
+        bubble(c, hit.rect.center().x, y - 74., label);
     }
 
     fn row(&self, menu: Menu, index: usize) -> (String, String) {
@@ -583,28 +613,32 @@ impl Transport<'_> {
                 format!("{:.0} %", self.offsets[2] * 100.),
             ),
         };
-        c.text((x + 21., y), 4, 19., BODY, LIGHT, label);
+        let mut hint = label;
         for (step, dx, text) in [(-1, 165., "−"), (0, 98., value.as_str()), (1, 31., "+")] {
             let center = x + width - dx;
             let w = if step == 0 { 93. } else { 32. };
-            let hover = self.register(centered(center, y, w, 32.), Action::Adjust(setting, step));
-            if hover || step != 0 {
-                c.rect(
-                    (center - w / 2., y - 15., w, 30.),
-                    7.,
-                    WHITE,
-                    if hover { 0.17 } else { 0.07 },
-                );
+            let (ink, hover) = self.button(
+                c,
+                centered(center, y, w, 32.),
+                Action::Adjust(setting, step),
+                Face::Raised,
+            );
+            if hover && step == 0 {
+                hint = match setting {
+                    Setting::SubSize => "Rétablir 100 %",
+                    Setting::SubDelay | Setting::AudioDelay => "Rétablir 0 ms",
+                };
             }
             c.text(
                 (center, y - 1.),
                 5,
                 if step == 0 { 18. } else { 23. },
                 BOLD,
-                if hover { ACCENT } else { WHITE },
+                ink,
                 text,
             );
         }
+        c.text((x + 21., y), 4, 19., BODY, LIGHT, hint);
     }
 
     fn panel(&mut self, c: &mut Canvas, menu: Menu, margin: f32, bottom: f32) {
@@ -643,6 +677,7 @@ impl Transport<'_> {
         c.rect((x, top, width, height), 15., PANEL, 0.99);
         let heading = match menu {
             Menu::Audio => "Piste audio",
+            Menu::Speed if self.rows < count => "Vitesse",
             Menu::Speed => "Vitesse de lecture",
             Menu::Captions => "Sous-titres",
             Menu::Chapters => "Chapitres",
@@ -656,25 +691,18 @@ impl Transport<'_> {
                     self.scroll + self.rows < count
                 };
                 let center = x + width - dx;
-                let hover = active
-                    && self.register(
+                let ink = if active {
+                    self.button(
+                        c,
                         centered(center, top + 27., 36., 38.),
                         Action::Page(direction),
-                    );
-                c.text(
-                    (center, top + 27.),
-                    5,
-                    16.,
-                    ICON,
-                    if hover {
-                        ACCENT
-                    } else if active {
-                        WHITE
-                    } else {
-                        "737373"
-                    },
-                    icon,
-                );
+                        Face::Raised,
+                    )
+                    .0
+                } else {
+                    "737373"
+                };
+                c.text((center, top + 27.), 5, 16., ICON, ink, icon);
             }
             if menu != Menu::Speed {
                 c.text(
@@ -686,6 +714,15 @@ impl Transport<'_> {
                     &format!("{}–{} / {count}", self.scroll + 1, self.scroll + self.rows),
                 );
             }
+        } else if menu != Menu::Speed {
+            c.text(
+                (x + width - 18., top + 27.),
+                6,
+                17.,
+                BODY,
+                LIGHT,
+                "↑ ↓   ·   Entrée   ·   Échap",
+            );
         }
         if extra > 0. {
             c.rect(
@@ -709,16 +746,25 @@ impl Transport<'_> {
             let i = row + self.scroll;
             let y = top + 57. + (row as f32 + 0.5) * row_height;
             let hover = self.register(
-                centered(x + width / 2., y, width - 16., row_height),
+                centered(x + width / 2., y, width - 16., row_height - 1.),
                 Action::Pick(i),
             );
-            if self.focus.map_or(hover, |f| i == f) {
+            let focused = self.focus == Some(i);
+            if focused || self.focus.is_none() && hover || i == current {
                 c.rect(
-                    (x + 8., y - row_height / 2., width - 16., row_height),
+                    (
+                        x + 8.,
+                        y - row_height / 2. + 1.,
+                        width - 16.,
+                        row_height - 2.,
+                    ),
                     8.,
-                    WHITE,
-                    0.10,
+                    if i == current { ACCENT } else { WHITE },
+                    if focused || hover { 0.19 } else { 0.10 },
                 );
+            }
+            if focused {
+                c.rect((x + 8., y - 10., 3., 20.), 1.5, FOCUS, 1.);
             }
             let ink = if current == i { ACCENT } else { WHITE };
             if current == i {
@@ -773,6 +819,113 @@ impl Transport<'_> {
             self.panel(c, m, margin, (track - clearance).max(183.));
         } else if self.pressed.is_none() {
             self.hint(c, track);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::player::media_info::{Chapter, Track};
+
+    fn controls(options: &PlaybackOptions) -> Transport<'_> {
+        let track = || Track {
+            id: 1,
+            label: "Français".into(),
+            detail: String::new(),
+        };
+        let info = MediaInfo {
+            audio: vec![track()],
+            subs: vec![track()],
+            chapters: vec![Chapter {
+                start: 0,
+                title: "Prologue".into(),
+            }],
+            quality: String::new(),
+            codec: String::new(),
+            audio_only: false,
+            artwork: false,
+        };
+        let mut ui = Transport::for_media("Film", options, info, Vec::new());
+        ui.duration = 7_200_000;
+        ui.seekable = true;
+        ui.speed = 1.25;
+        ui
+    }
+
+    #[test]
+    fn transport_and_menu_targets_do_not_overlap_at_layout_breakpoints() {
+        let options = PlaybackOptions {
+            previous_title: Some("A".into()),
+            next_title: Some("C".into()),
+            download_available: true,
+            ..Default::default()
+        };
+        let mut ui = controls(&options);
+        ui.sub = 1;
+        for (w, h) in [
+            (400., 200.),
+            (630., 325.),
+            (889., 489.),
+            (890., 489.),
+            (999., 490.),
+            (1000., 500.),
+            (1254., 720.),
+            (1255., 720.),
+            (3840., 2160.),
+        ] {
+            for menu in [
+                None,
+                Some(Menu::Captions),
+                Some(Menu::Audio),
+                Some(Menu::Speed),
+            ] {
+                ui.menu = menu;
+                let mut c = Canvas::new(w, h, 1.);
+                ui.draw(&mut c, 0);
+                let bounds = Rect::from_min_size(Pos2::ZERO, vec2(c.w, c.h));
+                for (i, hit) in ui.hits.iter().enumerate() {
+                    assert!(
+                        bounds.contains_rect(hit.rect),
+                        "{:?} at {w} × {h}",
+                        hit.action
+                    );
+                    // The menu backdrop deliberately absorbs presses between rows.
+                    if hit.action == Action::Panel {
+                        continue;
+                    }
+                    for other in &ui.hits[i + 1..] {
+                        assert!(
+                            !hit.rect.intersects(other.rect),
+                            "{:?} intersects {:?} at {w} × {h}",
+                            hit.action,
+                            other.action
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn compact_tools_keep_the_same_menus_as_their_labelled_counterparts() {
+        let options = PlaybackOptions::default();
+        let mut ui = controls(&options);
+        for (width, labelled) in [(630., false), (1280., true)] {
+            let mut canvas = Canvas::new(width, 720., 1.);
+            ui.draw(&mut canvas, 0);
+            for (menu, title) in [
+                (Menu::Chapters, "Chapitres"),
+                (Menu::Audio, "Audio"),
+                (Menu::Captions, "Sous-titres"),
+            ] {
+                assert!(ui.hits.iter().any(|h| h.action == Action::Menu(menu)));
+                assert_eq!(
+                    canvas.events.contains(title),
+                    labelled,
+                    "{title} at {width}"
+                );
+            }
         }
     }
 }
