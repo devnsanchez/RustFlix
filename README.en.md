@@ -10,6 +10,14 @@ RustFlix is an independent Plex client for Windows x64. Browse a server you can 
 
 ![Fictional series Rivages with the second episode ready to resume at 15 minutes and 41 seconds.](docs/apercus/saison.png)
 
+## New in 1.4.0
+
+Update RustApps to 1.2.29 or later before installing RustFlix. Movie and series pages keep the whole poster in view and request a backdrop sized for your display. The page has a single Back button. Refresh sits next to Downloads at the top right.
+
+Use **Ouvrir le dossier** on a completed download to select the file in Windows Explorer. Encrypted copies still require the authorized profile in RustFlix. Downloads of 16 MiB or more can use two connections when the server confirms both ranges belong to the same file revision.
+
+The 3D logo plays once at startup for 1.5 seconds. Click or press a key to skip it. The animation follows the Windows motion setting.
+
 ## Remote playback in 1.3.1
 
 For on-demand playback over a remote Plex connection, RustFlix buffers up to 30 seconds in the background, capped at 128 MiB of compressed packets. Reduced memory mode limits this to 12 seconds and 24 MiB. On a direct stream, the relay can retry the missing bytes once if the server confirms the file is unchanged. For sustained bandwidth issues, choose a lower bitrate on the title page.

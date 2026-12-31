@@ -21,13 +21,20 @@ RustFlix est un **client Plex indépendant pour Windows x64**. Parcourez les fil
 
 Pour lire vos médias, connectez votre compte Plex et sélectionnez un serveur auquel vous avez accès. **Mon serveur** limite la recherche à vos bibliothèques. **Tout Plex** permet aussi de trouver des titres à ajouter à la Watchlist, même si votre serveur ne les propose pas.
 
-> **[Version stable 1.3.1 pour Windows x64](https://github.com/devnsanchez/RustFlix/releases/tag/windows-bf0493209a99727047f27e303c835af04895c48d)** · Installateur non signé. Mettez d’abord [RustApps](https://github.com/devnsanchez/RustApps/releases/latest) à jour. Les versions jusqu’à la 1.2.25 peuvent détecter la mise à jour de RustFlix et refuser le nouveau MSI. Pour une installation manuelle, vérifiez le SHA-256 indiqué sur la page de téléchargement. En cas d’alerte, arrêtez l’installation et gardez les protections Windows actives.
+> **[Version stable 1.4.0 pour Windows x64](https://github.com/devnsanchez/RustFlix/releases/tag/windows-e0cb99835447a544985200336a199453f198c3c9)** · Installateur non signé. Mettez d’abord [RustApps](https://github.com/devnsanchez/RustApps/releases/latest) à jour. Utilisez RustApps 1.2.29 ou une version ultérieure pour que le nouvel installateur soit reconnu. Pour une installation manuelle, vérifiez le SHA-256 indiqué sur la page de téléchargement. En cas d’alerte, arrêtez l’installation et gardez les protections Windows actives.
 >
-> Les [essais sur Windows Server 2025 x64](https://github.com/devnsanchez/RustFlix/actions/runs/52891800922) ont validé l’installation neuve et la mise à niveau depuis la 1.3.0 avec conservation d’un profil fictif. Les [mesures de mise en mémoire tampon](qa/LECTURE-1.3.1.md) utilisent un flux synthétique avec des interruptions contrôlées. La reprise sur serveur distant et le décodage matériel restent à vérifier. [Sécurité](SECURITY.md) · [Données personnelles](PRIVACY.md)
+> Les [essais sur Windows Server 2025 x64](https://github.com/devnsanchez/RustFlix/actions/runs/52974607560) ont validé l’installation neuve et la mise à niveau depuis la 1.3.1 avec conservation d’un profil fictif. Les [mesures de mise en mémoire tampon](qa/LECTURE-1.3.1.md) utilisent un flux synthétique avec des interruptions contrôlées. La reprise sur serveur distant et le décodage matériel restent à vérifier. [Sécurité](SECURITY.md) · [Données personnelles](PRIVACY.md)
 
 L’application utilise Rust, egui, OpenGL et libmpv. Elle communique directement avec Plex et le serveur, sans navigateur intégré. Le serveur peut être distant et le moteur de lecture est inclus.
 
 La barre de titre, le catalogue et les commandes de lecture reprennent le fond graphite et les commandes bleu clair de la suite. Le logo garde son rouge.
+
+### Nouveautés de la version 1.4.0
+
+- Sur une fiche de film ou de série, la jaquette apparaît en entier. RustFlix adapte la résolution du fond à la taille de la fenêtre et à l’échelle de l’écran, selon les images fournies par Plex.
+- **Retour** reste sur la fiche. **Actualiser** se trouve en haut à droite, près de **Téléchargements**.
+- Dans **Téléchargements → Terminés**, **Ouvrir le dossier** sélectionne le fichier dans l’Explorateur Windows. Les copies chiffrées se lisent dans RustFlix avec le profil autorisé.
+- Au démarrage, le logo s’anime en 3D pendant 1,5 seconde. Un clic ou une touche permet de passer l’animation. RustFlix respecte le réglage des animations de Windows.
 
 ### Naviguer dans la version 1.3.0
 
@@ -64,7 +71,7 @@ Installez le [MSI Windows x64](https://github.com/devnsanchez/RustFlix/releases/
 
 RustFlix succède à Luma Plex. Depuis la version 0.5.1, le MSI installe `%LOCALAPPDATA%\Programs\RustFlix\RustFlix.exe` et recrée le raccourci du menu Démarrer. Lors de la mise à niveau, il reprend le démarrage Windows si la commande enregistrée correspond exactement à l’ancienne installation de `Luma Plex\Luma.exe`. Une commande personnalisée reste intacte. Pensez à repointer vos raccourcis personnels vers le nouveau fichier.
 
-Les profils, réglages et téléchargements conservent leurs emplacements. L’identifiant RustPilot reste `luma`. Le MSI de la version 1.3.1 est `RustPilot-luma-1.3.1-windows-x64.msi`.
+Les profils, réglages et téléchargements conservent leurs emplacements. L’identifiant RustPilot reste `luma`. Le MSI de la version 1.4.0 est `RustPilot-luma-1.4.0-windows-x64.msi`.
 
 1. Si nécessaire, cliquer sur **Associer mon compte** puis scanner le QR code ou saisir le code sur [plex.tv/link](https://plex.tv/link) depuis un téléphone. La page d’autorisation de Plex est la seule étape qui requiert un navigateur sur l’un des appareils.
 2. Choisir le profil Plex Home. Pour ouvrir directement un profil protégé aux prochains démarrages, saisir son PIN, cocher **Mémoriser mon choix** et valider. Toute personne utilisant cette session Windows pourra alors ouvrir ce profil sans PIN.
@@ -77,7 +84,7 @@ Les profils, réglages et téléchargements conservent leurs emplacements. L’i
 - **Recommandations** (ou **Idées** en très petite largeur) affiche les sorties récentes et les classements en France à partir de la version 1.1.0.
 - **Watchlist** ouvre les films et séries enregistrés sur le profil Plex actif.
 - **Parcourir** donne accès à toutes les bibliothèques, à **Historique**, aux **Listes de lecture** et à la **TV en direct**. Choisir le nom du serveur en haut du menu pour en changer.
-- À droite, les icônes donnent accès aux téléchargements, au changement de profil et aux réglages.
+- À droite, les icônes donnent accès à l’actualisation, aux téléchargements, au changement de profil et aux réglages.
 
 ### Ouvrir directement l’accueil
 
@@ -215,6 +222,8 @@ Utiliser **Télécharger** sur la fiche, la flèche à côté de **Lire** dans l
 Sur une saison, choisir **Télécharger la saison** pour ajouter tous ses épisodes, y compris ceux hors écran. Les copies terminées et les titres déjà dans la file sont ignorés. RustFlix télécharge jusqu’à **trois titres en parallèle**. Les suivants démarrent dans l’ordre dès qu’une place se libère. Garder RustFlix ouvert pour terminer la file.
 
 La flèche de la barre du haut ouvre **Téléchargements**. La file affiche la progression de chaque copie et les épisodes en attente. **Annuler** interrompt un transfert, **Retirer** enlève un titre en attente et **Tout annuler** vide la file en conservant les copies terminées.
+
+Pour les fichiers d’au moins 16 Mio, RustFlix peut récupérer deux parties en parallèle si le serveur accepte les requêtes par plages et confirme que les deux réponses concernent la même version du fichier. Une seule connexion supplémentaire est partagée entre les transferts. Le gain dépend du serveur et du réseau. Voir les [mesures de débit sur serveur simulé](qa/TELECHARGEMENTS-1.4.0.md).
 
 Une fois le fichier complet, il apparaît automatiquement en tête de **Terminés**. Sélectionner une ligne pour lire, reprendre ou supprimer la copie locale. Dans RustPilot, `downloads.season id=…` ajoute la saison ouverte et `downloads.list` affiche les transferts et la file. Utiliser `downloads.cancel id=…` ou `downloads.cancel all=true`. Sur la page `offline`, `catalog.page` renvoie les transferts dans `transfers`, le nombre de titres en attente dans `queued` et les copies terminées dans `items`.
 
