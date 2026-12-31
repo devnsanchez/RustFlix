@@ -108,6 +108,81 @@ fn sized_layout(ctx: &Context, app: &mut Luma, width: f32, height: f32) -> Vec<(
 }
 
 #[test]
+fn credits_and_filmography_fit_both_window_sizes() {
+    let ctx = Context::default();
+    let mut app = sample(&ctx);
+    let cast = json!([
+        {"name":"Maya Laurent","job":"Role","role":"Camille"},
+        {"name":"Jules Marin","job":"Role","role":"Noé"},
+        {"name":"Alix Val","job":"Director"},
+        {"name":"Simon Clair","job":"Writer"}
+    ]);
+    let mut film = json!({"kind":"movie","id":"44","title":"Brume","people":cast,
+        "facts":[["Pays","France"],["Studio","Atelier du lac"],["Sortie","9 juin 2021"]]});
+    for width in [820., 1280., 1920.] {
+        app.view = View::new("detail", "Brume").with_id("44");
+        app.data = Arc::new(film.clone());
+        let labels = sized_layout(&ctx, &mut app, width, 2400.);
+        let mut previous = 0.;
+        for name in [
+            "Distribution",
+            "Maya Laurent",
+            "Camille",
+            "Équipe",
+            "Alix Val",
+            "Réalisation",
+            "Détails",
+            "Pays",
+            "France",
+        ] {
+            let rect = visible(&labels, name);
+            assert!(
+                rect.top() >= previous - 1. && rect.right() <= width,
+                "{name} / {width} {rect:?} {previous}"
+            );
+            previous = rect.bottom();
+        }
+        assert!(visible(&labels, "Maya Laurent").right() < visible(&labels, "Jules Marin").left());
+        assert!(visible(&labels, "Alix Val").right() < visible(&labels, "Simon Clair").left());
+        app.view = View::new("children", "Brume").with_id("44");
+        film["kind"] = "show".into();
+        app.data = Arc::new(
+            json!({"series":film,"items":[{"kind":"season","id":"45","title":"Saison 1"}]}),
+        );
+        let labels = sized_layout(&ctx, &mut app, width, 2400.);
+        assert!(
+            visible(&labels, "Distribution et détails").bottom()
+                < visible(&labels, "Saison 1").top()
+        );
+        assert!(visible(&labels, "Saison 1").bottom() < visible(&labels, "Distribution").top());
+        film["kind"] = "movie".into();
+        app.view = View::new("person", "Maya Laurent");
+        app.view.subject = Some(Arc::new(cast[0].clone()));
+        app.data = Arc::new(
+            json!({"global":{"bio":"Biographie fictive","born":"4 avril 1980"},
+            "items":[{"id":"44","title":"Brume","kind":"movie","year":2021,"credit":"Camille"},
+            {"id":"plex://show/5d9c08641234567890abcdef","kind":"show","title":"En mer","credit":"Scénario"}]}),
+        );
+        let labels = sized_layout(&ctx, &mut app, width, 1400.);
+        for name in [
+            "Maya Laurent",
+            "Biographie",
+            "Filmographie",
+            "Brume",
+            "Camille",
+            "En mer",
+            "Scénario",
+        ] {
+            assert!(visible(&labels, name).right() <= width);
+        }
+        app.view.term = "local".into();
+        let labels = sized_layout(&ctx, &mut app, width, 1400.);
+        visible(&labels, "Brume");
+        assert!(!labels.iter().any(|(s, _)| s == "En mer"));
+    }
+}
+
+#[test]
 fn recommendations_show_all_ranks_and_actions_across_window_sizes() {
     let ctx = Context::default();
     let mut app = sample(&ctx);

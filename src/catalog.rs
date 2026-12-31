@@ -58,7 +58,11 @@ pub(super) fn next_view(m: &Value) -> View {
         "collection" => "collection",
         _ => "detail",
     };
-    View::new(mode, title(m)).with_id(value(m, "id"))
+    let mut view = View::new(mode, title(m)).with_id(value(m, "id"));
+    if m["kind"] == "show" {
+        view.subject = Some(Arc::new(m.clone()));
+    }
+    view
 }
 pub(super) fn season_view(episode: &Value) -> View {
     let season = match episode["season"].as_u64() {
@@ -361,7 +365,8 @@ impl Luma {
                 content.left_top() + vec2(32., 40.),
                 if downloads {
                     "Chargement des copies locales…"
-                } else if matches!(self.view.mode, "watchlist" | "discover") && !self.data.is_null()
+                } else if matches!(self.view.mode, "watchlist" | "discover" | "plex-title")
+                    && !self.data.is_null()
                 {
                     "Recherche du titre sur le serveur…"
                 } else if self.view.mode == "watchlist" {
@@ -408,6 +413,10 @@ impl Luma {
                     }
                 } else if let Some(item) = detail {
                     self.plex_detail(ui, item);
+                } else if self.view.mode == "person" {
+                    self.filmography_ui(ui, &data);
+                } else if self.view.mode == "children" && data["series"].is_object() {
+                    self.series_ui(ui, &data);
                 } else if self.view.mode == "recommendations" {
                     self.recommendations_ui(ui, &data);
                 } else if self.view.mode == "recommendation" {
@@ -864,8 +873,14 @@ impl Luma {
             Frame::NONE.inner_margin(Margin::same(30)).show(ui, |ui| {
                 self.detail_tools(ui, m);
                 ui.add_space(10.);
-                ui.label(RichText::new(title(m)).font(font(25., true)));
-                if m["rating"].as_f64().unwrap_or(0.) > 0. {
+                ui.set_max_width(ui.available_width().min(860.));
+                let tagline = value(m, "tagline");
+                if !tagline.is_empty() {
+                    ui.label(RichText::new(tagline).font(font(20., true)).color(FG));
+                } else if !value(m, "summary").is_empty() {
+                    ui.label(RichText::new("Synopsis").font(font(22., true)));
+                }
+                if !m["facts"].is_array() && m["rating"].as_f64().unwrap_or(0.) > 0. {
                     ui.label(
                         RichText::new(format!(
                             "Note  {:.1} / 10",
@@ -874,11 +889,14 @@ impl Luma {
                         .color(PALE),
                     );
                 }
-                ui.label(RichText::new(value(m, "summary")).color(DIM).size(17.));
+                ui.label(RichText::new(value(m, "summary")).color(PALE).size(17.));
                 if m["watched"] == true {
                     ui.label(RichText::new("Déjà vu").color(DIM));
                 }
             });
+            if self.view.mode == "detail" {
+                self.credits_ui(ui, m);
+            }
         }
     }
     fn resume_banner(&mut self, ui: &mut Ui, m: &Value, half: bool) {
@@ -1500,6 +1518,20 @@ impl Luma {
         } else {
             clipped(ui, header, &self.view.title, 26., true, FG, 1);
         }
+        if self.view.mode == "children" && data["seriesPending"].is_boolean() {
+            ui.indent("series-state", |ui| {
+                if data["seriesPending"] == true {
+                    ui.label(RichText::new("Chargement de la fiche de la série…").color(DIM));
+                } else {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Fiche de série indisponible.");
+                        if ui.link("Réessayer").clicked() {
+                            self.load_series();
+                        }
+                    });
+                }
+            });
+        }
         if matches!(self.view.mode, "playlist" | "choose-list") {
             self.list_tools(ui);
         }
@@ -1596,7 +1628,7 @@ impl Luma {
         self.pagination(ui, data);
     }
 
-    fn pagination(&mut self, ui: &mut Ui, data: &Value) {
+    pub(super) fn pagination(&mut self, ui: &mut Ui, data: &Value) {
         let items = rows(&data["items"]);
         let (foot, _) = ui.allocate_exact_size(vec2(ui.available_width(), 86.), Sense::hover());
         let next = data["next"].as_u64().and_then(|v| u32::try_from(v).ok());
@@ -1655,7 +1687,7 @@ impl Luma {
             );
         }
     }
-    fn cards(&mut self, ui: &mut Ui, items: &[Value], shelf: Option<Block>) {
+    pub(super) fn cards(&mut self, ui: &mut Ui, items: &[Value], shelf: Option<Block>) {
         let width = ui.available_width();
         let one_row = shelf.is_some();
         let wide = shelf == Some(Block::Resume);
@@ -1762,7 +1794,6 @@ impl Luma {
                     1,
                 );
                 if plex {
-                    let id = value(m, "id");
                     if discover {
                         if click
                             .on_hover_text(format!("Voir la fiche de « {} »", title(m)))
@@ -1771,11 +1802,10 @@ impl Luma {
                             self.show_discover_item(m);
                         }
                     } else if click
-                        .on_hover_text(format!("Rechercher « {} » sur le serveur", title(m)))
+                        .on_hover_text(format!("Voir la fiche de « {} »", title(m)))
                         .clicked()
-                        && let Err(e) = self.select_watchlist(id)
                     {
-                        self.error = e;
+                        self.open_plex_title(m);
                     }
                     self.plex_toggle(ui, area(r.left(), r.bottom() + 55., cw, 35.), m, false);
                 } else if click.on_hover_text(title(m)).clicked() {

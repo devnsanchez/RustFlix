@@ -3,6 +3,7 @@
 mod account;
 mod app;
 mod art;
+mod credits;
 mod features;
 mod instance;
 mod library;

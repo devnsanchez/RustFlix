@@ -150,6 +150,26 @@ fn view_for(action: &str, a: &Value) -> Result<View, String> {
     Ok(view)
 }
 
+// A Discover card can have a cached full cast. Only expose the people of
+// the open title, and only through the temporary ids returned by read_page.
+fn descriptor(row: &Value) -> Value {
+    let Some(fields) = row.as_object() else {
+        return Value::Null;
+    };
+    Value::Object(
+        fields
+            .iter()
+            .filter(|(key, _)| {
+                !matches!(
+                    key.as_str(),
+                    "art" | "thumb" | "still" | "source" | "people"
+                )
+            })
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect(),
+    )
+}
+
 fn page(data: &Value, a: &Value) -> Reply {
     let count = integer(a, "limit", 48)? as usize;
     let offset = integer(a, "offset", 0)? as usize;
@@ -160,16 +180,9 @@ fn page(data: &Value, a: &Value) -> Reply {
     let end = (offset + count).min(list.len());
     let mut items = Vec::new();
     for row in list.get(offset..end).unwrap_or_default() {
-        let mut item = row.clone();
-        if let Some(fields) = item.as_object_mut() {
-            for k in ["art", "thumb", "still", "source"] {
-                fields.remove(k);
-            }
-            if let Some(summary) = fields.get_mut("summary")
-                && summary.as_str().is_some_and(|s| s.len() > 1200)
-            {
-                *summary = Value::String(summary.as_str().unwrap().chars().take(1200).collect());
-            }
+        let mut item = descriptor(row);
+        if let Some(summary) = item["summary"].as_str().filter(|s| s.len() > 1200) {
+            item["summary"] = summary.chars().take(1200).collect::<String>().into();
         }
         items.push(item);
     }
@@ -254,12 +267,40 @@ impl Luma {
             "server":self.info,"local":self.extra.local,"downloads":self.extra.root.is_some(),
             "transfer":transfers.first(),"transfers":transfers,"queued":self.extra.downloads.waiting.len(),
             "checkingDownloads":self.extra.downloads.checking,"editing":self.extra.editing,"loading":self.loading,
-            "view":{"mode":self.view.mode,"id":self.view.id,"term":self.view.term,"start":self.view.start,
+            "view":{"mode":self.view.mode,"id":if self.view.mode == "person" { "" } else { &self.view.id },"term":self.view.term,"start":self.view.start,
                 "photo":self.extra.photo,"serial":self.serial,"version":self.extra.version,"bitrate":self.extra.bitrate},
             "playing":self.playing,"can_skip":self.can_skip,"can_previous":self.api.has_previous(),
             "notice":self.extra.notice.filter(|(_,t)|Instant::now()<*t).map(|(s,_)|s),
             "error":self.error
         })
+    }
+
+    fn credit_title(&self) -> Option<&Value> {
+        match self.view.mode {
+            "detail" => Some(&self.data),
+            "children" => self.data.get("series"),
+            "discover" | "plex-title" => {
+                let id = self.discover_detail.as_deref()?;
+                rows(&self.data["items"])
+                    .iter()
+                    .find(|item| item["id"] == id)
+            }
+            _ => None,
+        }
+    }
+
+    fn recommendation_guid(&self) -> Option<&str> {
+        if self.view.mode != "recommendation"
+            || self.loading
+            || self.extra.local
+            || self.server.is_none()
+            || self.info["profileRestricted"] == true
+            || self.data["id"] != self.view.id
+        {
+            return None;
+        }
+        let guid = value(&self.data, "plexId");
+        (crate::watchlist::kind(guid)? == value(&self.data, "kind")).then_some(guid)
     }
 
     fn read_page(&self, a: &Value) -> Reply {
@@ -282,16 +323,64 @@ impl Luma {
         if a.get("group").is_some() {
             return Err("group est réservé à l’accueil.".into());
         }
-        if matches!(self.view.mode, "file" | "detail" | "recommendation") {
-            let mut item = self.data.as_ref().clone();
-            if let Some(o) = item.as_object_mut() {
-                for key in ["art", "thumb", "still"] {
-                    o.remove(key);
+        let mut result = if matches!(self.view.mode, "file" | "detail" | "recommendation") {
+            descriptor(&self.data)
+        } else {
+            page(&self.data, a)?
+        };
+        if let Some(guid) = self.recommendation_guid() {
+            result["detailId"] = format!("info:{guid}").into();
+        }
+        if matches!(self.view.mode, "discover" | "watchlist")
+            && let Some(items) = result["items"].as_array_mut()
+        {
+            for item in items {
+                let id = value(item, "id");
+                if crate::watchlist::kind(id).is_some() {
+                    item["detailId"] = format!("info:{id}").into();
                 }
             }
-            return Ok(item);
         }
-        let mut result = page(&self.data, a)?;
+        if self.view.mode == "children" {
+            result["seriesPending"] = (self.data["seriesPending"] == true).into();
+        }
+        if let Some(title) = self.credit_title() {
+            if matches!(self.view.mode, "discover" | "plex-title") {
+                result["creditRequest"] = (self.data["creditRequest"] == title["id"]).into();
+            }
+            if self.view.mode != "detail" {
+                for key in ["id", "kind", "title", "summary", "tagline", "facts"] {
+                    result[key] = title[key].clone();
+                }
+            }
+            result["people"] = Value::Array(
+                rows(&title["people"])
+                    .iter()
+                    .enumerate()
+                    .map(|(index, person)| {
+                        json!({
+                            "id":format!("credit:{index}"), "name":person["name"],
+                            "job":person["job"], "role":person["role"],
+                        })
+                    })
+                    .collect(),
+            );
+        }
+        if self.view.mode == "person" {
+            result["name"] = self.view.title.clone().into();
+            for key in ["serverPending", "plexPending"] {
+                result[key] = self.data[key].clone();
+            }
+            for key in ["bio", "born", "died", "birthplace"] {
+                result[key] = self.data["global"][key].clone();
+            }
+            result["partial"] = ["local", "global"]
+                .iter()
+                .any(|&source| {
+                    self.data[source]["partial"] == true || self.data[source]["failed"] == true
+                })
+                .into();
+        }
         if self.view.mode == "offline" {
             // Pagination and selection always refer to completed files only.
             let transfers = self.transfers();
@@ -489,7 +578,12 @@ impl Luma {
         }
         if matches!(
             self.view.mode,
-            "watchlist" | "discover" | "recommendations" | "recommendation"
+            "watchlist"
+                | "discover"
+                | "recommendations"
+                | "recommendation"
+                | "person"
+                | "plex-title"
         ) {
             return Err("Ouvrez d’abord le titre sur le serveur avec catalog.select.".into());
         }
@@ -579,12 +673,60 @@ impl Luma {
             }
             "catalog.select" => {
                 let id = value(a, "id");
+                if let Some(index) = id.strip_prefix("credit:") {
+                    if self.loading || self.data["seriesPending"] == true {
+                        return Err("Chargement de la fiche en cours.".into());
+                    }
+                    let person = self
+                        .credit_title()
+                        .filter(|title| {
+                            self.data["creditRequest"].is_null()
+                                || self.data["creditRequest"] != title["id"]
+                        })
+                        .and_then(|title| {
+                            let i = index
+                                .parse::<usize>()
+                                .ok()
+                                .filter(|i| i.to_string() == index)?;
+                            rows(&title["people"]).get(i)
+                        })
+                        .filter(|person| !value(person, "name").is_empty())
+                        .ok_or("Crédit absent de la fiche affichée.")?
+                        .clone();
+                    self.open_person(&person);
+                    return Ok(());
+                }
+                if let Some(guid) = id.strip_prefix("info:") {
+                    if self.recommendation_guid() == Some(guid) {
+                        let mut item = self.data.as_ref().clone();
+                        item["id"] = guid.into();
+                        if let Membership::Known {
+                            guid: known,
+                            listed,
+                        } = &self.membership
+                            && known == guid
+                        {
+                            item["inWatchlist"] = (*listed).into();
+                        }
+                        self.open_plex_title(&item);
+                        return Ok(());
+                    }
+                    if !matches!(self.view.mode, "discover" | "watchlist")
+                        || crate::watchlist::kind(guid).is_none()
+                    {
+                        return Err("Fiche Plex indisponible sur cette page.".into());
+                    }
+                    self.open_plex_title(&self.item(guid)?);
+                    return Ok(());
+                }
                 let item = self.item(id)?;
                 if self.view.mode == "recommendations" {
                     self.open_recommendation(&item);
                 } else if self.view.mode == "recommendation" {
                     self.open_recommendation_copy(&item)?;
-                } else if matches!(self.view.mode, "watchlist" | "discover") {
+                } else if self.view.mode == "person" && crate::watchlist::kind(id).is_some() {
+                    self.open_plex_title(&item);
+                } else if matches!(self.view.mode, "watchlist" | "discover" | "plex-title") {
                     self.select_watchlist(id)?;
                 } else if self.view.mode == "tv" {
                     self.open(View::new("channels", title(&item)).with_id(id), true);
@@ -901,6 +1043,157 @@ mod tests {
                 assert!(app.pilot_request(action, &args, ctx).is_err(), "{action}");
             }
             assert!(app.playing.is_empty() && !app.extra.editing && !app.loading);
+        });
+    }
+
+    #[test]
+    fn credit_ids_are_limited_to_the_active_film_or_series() {
+        isolated(|app, ctx| {
+            app.screen = Screen::Library;
+            app.server = Some(Server::local("http://127.0.0.1:0", "fixture"));
+            let person = json!({"name":"Éloïse","job":"Composer","role":"",
+                "thumb":"private","id":"private","tagKey":"private"});
+            let title = json!({"kind":"movie", "id":"7", "people":[person],
+                "facts":[["Pays","France"]],"thumb":"private"});
+            app.view = View::new("detail", "Film").with_id("7");
+            app.data = Arc::new(title.clone());
+            let page = app.pilot_request("catalog.page", &json!({}), ctx).unwrap();
+            assert!(!page.to_string().contains("private"));
+            assert_eq!(
+                page["people"],
+                json!([{"id":"credit:0","name":"Éloïse","job":"Composer","role":""}])
+            );
+            for id in [
+                "private",
+                "credit:",
+                "credit:1",
+                "credit:-1",
+                "credit:00",
+                "credit:+0",
+            ] {
+                assert!(
+                    app.pilot_request("catalog.select", &json!({"id":id}), ctx)
+                        .is_err()
+                );
+            }
+            let select = json!({"id":"credit:0"});
+            app.loading = true;
+            assert!(app.pilot_request("catalog.select", &select, ctx).is_err());
+            app.loading = false;
+            app.view = View::new("children", "Série").with_id("8");
+            app.data = Arc::new(json!({"seriesPending":true,"items":[{"kind":"season","id":"9"}]}));
+            assert_eq!(app.read_page(&json!({})).unwrap()["seriesPending"], true);
+            assert!(app.pilot_request("catalog.select", &select, ctx).is_err());
+            let series = json!({"kind":"show","id":"8","title":"Série","people":[person],
+                "facts":[["Saisons","1"]]});
+            app.finish_series(Ok(series.clone()));
+            let page = app.read_page(&json!({})).unwrap();
+            assert_eq!(page["seriesPending"], false);
+            assert_eq!(page["facts"], series["facts"]);
+            assert_eq!(page["items"][0]["id"], "9");
+            assert!(!page.to_string().contains("private"));
+            app.pilot_request("catalog.select", &select, ctx).unwrap();
+            assert_eq!(app.view.mode, "person");
+            assert_eq!(app.view.title, "Éloïse");
+            assert!(!app.status().to_string().contains("private"));
+            assert!(app.pilot_request("catalog.select", &select, ctx).is_err());
+        });
+    }
+
+    #[test]
+    fn filmography_pages_expose_the_profile_and_route_plex_titles_without_playing() {
+        let guid = "plex://show/5d7768ba1234567890abcdef";
+        isolated(|app, ctx| {
+            app.screen = Screen::Library;
+            app.server = Some(Server::local("http://127.0.0.1:0", "fixture"));
+            app.view = View::new("person", "Lou").with_id("private");
+            let item = json!({"id":guid,"kind":"show","title":"Le port","credit":"Sacha",
+                "thumb":"private","people":[{"name":"Lou","job":"Role","role":"Sacha","tagKey":"private"}]});
+            app.data = Arc::new(
+                json!({"items":[{"kind":"movie","id":"7","credit":"Réalisation"},item],
+                "total":2, "serverPending":false,"plexPending":false,
+                "global":{"thumb":"private","bio":"Biographie","born":"1er mars 1985","birthplace":"Nice"}}),
+            );
+            let page = app.read_page(&json!({"offset":1, "limit":1})).unwrap();
+            assert_eq!(page["items"][0]["credit"], "Sacha");
+            assert_eq!(page["total"], 2);
+            assert_eq!(page["bio"], "Biographie");
+            assert_eq!(page["birthplace"], "Nice");
+            assert_eq!(page["plexPending"], false);
+            assert!(!page.to_string().contains("private"));
+            assert!(
+                app.pilot_request("player.play", &json!({"id":"7"}), ctx)
+                    .is_err()
+            );
+            let select = json!({"id":guid});
+            app.pilot_request("catalog.select", &select, ctx).unwrap();
+            assert_eq!(app.view.mode, "plex-title");
+            assert!(app.pilot_request("player.play", &select, ctx).is_err());
+            let page = app.read_page(&json!({})).unwrap();
+            assert_eq!(page["people"][0]["id"], "credit:0");
+            assert_eq!(page["creditRequest"], false);
+            assert!(!page.to_string().contains("private"));
+            Arc::make_mut(&mut app.data)["creditRequest"] = guid.into();
+            assert_eq!(app.read_page(&json!({})).unwrap()["creditRequest"], true);
+            assert!(
+                app.pilot_request("catalog.select", &json!({"id":"credit:0"}), ctx)
+                    .is_err()
+            );
+            assert!(app.playing.is_empty());
+        });
+    }
+
+    #[test]
+    fn plex_detail_shortcuts_only_accept_titles_on_the_current_page() {
+        isolated(|app, ctx| {
+            app.screen = Screen::Library;
+            app.server = Some(Server::local("http://127.0.0.1:0", "fixture"));
+            let guid = "plex://movie/5d7768ba1234567890abcdef";
+            for mode in ["watchlist", "discover"] {
+                app.view = View::new(mode, "Liste");
+                app.discover_detail = None;
+                app.data = Arc::new(
+                    json!({"items":[{"kind":"movie","id":guid,"title":"Le lac","people":[]}]}),
+                );
+                let page = app.read_page(&json!({})).unwrap();
+                let shortcut = &page["items"][0]["detailId"];
+                assert_eq!(shortcut, &format!("info:{guid}"));
+                let absent = json!({"id":"info:plex://movie/5d7768ba1234567890abcdee"});
+                assert!(app.pilot_request("catalog.select", &absent, ctx).is_err());
+                app.pilot_request("catalog.select", &json!({"id":shortcut}), ctx)
+                    .unwrap();
+                assert_eq!(app.view.mode, "plex-title");
+                assert_eq!(app.discover_detail.as_deref(), Some(guid));
+            }
+        });
+    }
+
+    #[test]
+    fn recommendation_detail_only_opens_the_matched_title_for_allowed_profiles() {
+        isolated(|app, ctx| {
+            app.screen = Screen::Library;
+            app.server = Some(Server::local("http://127.0.0.1:0", "fixture"));
+            let guid = "plex://movie/5d7768ba1234567890abcdef";
+            let select = json!({"id":format!("info:{guid}")});
+            app.view = View::new("recommendation", "Le lac").with_id("jw:tm12");
+            app.data = Arc::new(json!({"kind":"movie", "id":"jw:tm12", "title":"Le lac"}));
+            assert!(app.pilot_request("catalog.select", &select, ctx).is_err());
+            Arc::make_mut(&mut app.data)["plexId"] = guid.into();
+            app.info = json!({"profileRestricted":true});
+            assert!(app.read_page(&json!({})).unwrap()["detailId"].is_null());
+            assert!(app.pilot_request("catalog.select", &select, ctx).is_err());
+            app.info["profileRestricted"] = false.into();
+            app.membership = Membership::Known {
+                guid: guid.into(),
+                listed: true,
+            };
+            assert_eq!(app.read_page(&json!({})).unwrap()["detailId"], select["id"]);
+            let other = json!({"id":"info:plex://movie/5d7768ba1234567890abcdee"});
+            assert!(app.pilot_request("catalog.select", &other, ctx).is_err());
+            app.pilot_request("catalog.select", &select, ctx).unwrap();
+            assert_eq!(app.view.mode, "plex-title");
+            assert_eq!(app.data["items"][0]["id"], guid);
+            assert_eq!(app.data["items"][0]["inWatchlist"], true);
         });
     }
 

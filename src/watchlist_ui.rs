@@ -19,20 +19,27 @@ impl Luma {
     pub(super) fn show_discover_item(&mut self, item: &Value) {
         let guid = value(item, "id").to_owned();
         self.discover_detail = Some(guid.clone());
-        if value(item, "summary").is_empty()
+        if !item["people"].is_array()
             && let Some(list) = self.watchlist.clone()
         {
             let serial = self.serial;
-            self.api
-                .watchlist(move || Update::DiscoverInfo(serial, list.information(&guid)));
+            Arc::make_mut(&mut self.data)["creditRequest"] = guid.clone().into();
+            self.api.recommendations(move || {
+                let info = list.information(&guid);
+                Update::DiscoverInfo(serial, guid, info)
+            });
         }
     }
 
-    pub(super) fn merge_discover_info(&mut self, serial: u64, mut info: Value) {
-        if self.serial != serial || self.view.mode != "discover" {
+    pub(super) fn merge_discover_info(&mut self, info: Option<Value>) {
+        let data = Arc::make_mut(&mut self.data);
+        let requested = data["creditRequest"].take();
+        let Some(mut info) = info else {
+            data["creditFailure"] = requested;
             return;
-        }
-        if let Some(item) = Arc::make_mut(&mut self.data)
+        };
+        data["creditFailure"] = Value::Null;
+        if let Some(item) = data
             .get_mut("items")
             .and_then(Value::as_array_mut)
             .and_then(|items| items.iter_mut().find(|m| m["id"] == info["id"]))
@@ -46,6 +53,9 @@ impl Luma {
                 "art",
                 "duration",
                 "inWatchlist",
+                "facts",
+                "people",
+                "tagline",
             ] {
                 if (item[key].is_null() || item[key] == "") && !info[key].is_null() {
                     item[key] = info[key].take();
@@ -120,7 +130,11 @@ impl Luma {
             ui,
             area(x, y, 162., 36.),
             "results",
-            "Résultats",
+            if self.view.mode == "plex-title" {
+                "Retour"
+            } else {
+                "Résultats"
+            },
             BACK,
             false,
         ) {
@@ -180,7 +194,9 @@ impl Luma {
             SERVER,
             false,
         ) {
-            self.discover_detail = None;
+            if self.view.mode != "plex-title" {
+                self.discover_detail = None;
+            }
             if let Err(e) = self.select_watchlist(value(m, "id")) {
                 self.error = e;
             }
@@ -196,6 +212,22 @@ impl Luma {
                     .color(DIM),
             );
         });
+        if self.data["creditRequest"] == m["id"] {
+            ui.indent("credits-pending", |ui| {
+                ui.label("Chargement de la distribution…")
+            });
+        } else if self.data["creditFailure"] == m["id"] {
+            ui.indent("credits-retry", |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Distribution et détails indisponibles.");
+                    if ui.link("Réessayer").clicked() {
+                        self.show_discover_item(m);
+                    }
+                });
+            });
+        } else {
+            self.credits_ui(ui, m);
+        }
     }
 
     pub(super) fn load_watchlist(&mut self) {
@@ -282,7 +314,7 @@ impl Luma {
 
     pub(super) fn select_watchlist(&mut self, guid: &str) -> Result<(), String> {
         if self.loading
-            || !matches!(self.view.mode, "watchlist" | "discover")
+            || !matches!(self.view.mode, "watchlist" | "discover" | "plex-title")
             || watchlist::kind(guid).is_none()
             || !rows(&self.data["items"]).iter().any(|m| m["id"] == guid)
         {
@@ -309,7 +341,7 @@ impl Luma {
         let list = self.watchlist.clone().ok_or("Profil Plex déconnecté.")?;
         let mut check = false;
         let guid = match (&self.membership, self.view.mode) {
-            (_, "discover") if watchlist::kind(id).is_some() => {
+            (_, "discover" | "plex-title") if watchlist::kind(id).is_some() => {
                 let item = rows(&self.data["items"])
                     .iter()
                     .find(|item| item["id"] == id)
@@ -363,7 +395,19 @@ impl Luma {
     }
 
     pub(super) fn watchlist_changed(&mut self, serial: u64, guid: String, listed: bool) {
-        if self.view.mode == "discover" {
+        for view in self
+            .history
+            .iter_mut()
+            .chain(std::iter::once(&mut self.view))
+        {
+            if view.mode == "plex-title"
+                && view.id == guid
+                && let Some(seed) = view.subject.as_mut()
+            {
+                Arc::make_mut(seed)["inWatchlist"] = listed.into();
+            }
+        }
+        if matches!(self.view.mode, "discover" | "plex-title") {
             if let Some(item) = Arc::make_mut(&mut self.data)
                 .get_mut("items")
                 .and_then(Value::as_array_mut)

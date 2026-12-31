@@ -3,6 +3,27 @@ use crate::server::Server;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
+mod filmography;
+pub(crate) use filmography::filmography;
+
+// Some PMS versions return a local tag on a title and only expose the
+// corresponding global key on the single-person endpoint.
+pub(crate) fn person_key(s: &Server, person: &Value) -> Option<String> {
+    let id = checked(text(&person["id"])).ok()?;
+    let body = s.get(&format!("/library/people/{id}"), &[], 0, 0).ok()?;
+    let [tag] = rows(&container(&body).ok()?["Directory"]) else {
+        return None;
+    };
+    if number(&tag["id"])? != id.parse::<u64>().ok()?
+        || !text(&tag["tag"])
+            .trim()
+            .eq_ignore_ascii_case(text(&person["name"]).trim())
+    {
+        return None;
+    }
+    crate::credits::person_key(tag).map(str::to_owned)
+}
+
 pub const PAGE_SIZE: u32 = 48;
 
 fn rows(v: &Value) -> &[Value] {
@@ -742,6 +763,7 @@ pub fn details(s: &Server, id: &str) -> Result<Value, String> {
         let mut detail = item(v).ok_or("Ce type de média n’est pas pris en charge.")?;
         // Do not inspect part/track lists for all 48 items while scrolling.
         detail["versions"] = crate::media::describe(v);
+        crate::credits::enrich(&mut detail, v);
         Ok(detail)
     })
 }
@@ -782,7 +804,7 @@ mod tests {
     use std::net::{Shutdown, TcpListener};
     use std::time::Duration;
 
-    fn mock<const N: usize>(
+    pub(super) fn mock<const N: usize>(
         replies: [(&'static str, Value); N],
     ) -> (Server, std::thread::JoinHandle<()>) {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -837,6 +859,27 @@ mod tests {
             }
         });
         (s, upstream)
+    }
+
+    #[test]
+    fn person_lookup_only_accepts_a_verified_server_tag() {
+        let path = "/library/people/45";
+        let key = "1234567890abcdefabcdefab";
+        let tag = json!({"id":45,"tag":"Maya Laurent","tagKey":key});
+        let person = json!({"id":"45","name":"Maya Laurent"});
+        let (s, worker) = mock([
+            (path, json!({"Directory":[tag]})),
+            (
+                path,
+                json!({"Directory":[{"id":46,"tag":"Maya Laurent","tagKey":key}]}),
+            ),
+            (path, json!({"Directory":[tag,tag]})),
+        ]);
+        assert_eq!(person_key(&s, &person).as_deref(), Some(key));
+        assert_eq!(person_key(&s, &person), None);
+        assert_eq!(person_key(&s, &person), None);
+        assert_eq!(person_key(&s, &json!({"id":"45?private"})), None);
+        worker.join().unwrap();
     }
 
     #[test]
@@ -979,7 +1022,9 @@ mod tests {
         }
         let mut entry = details(&s, &id).unwrap();
         assert!(entry["versions"].is_array());
-        entry.as_object_mut().unwrap().remove("versions");
+        for field in ["versions", "people", "facts", "tagline"] {
+            entry.as_object_mut().unwrap().remove(field);
+        }
         assert_eq!(entry["title"], "Été");
         assert_eq!(entry["offset"], 40000);
         assert!(!entry.to_string().contains("private"));

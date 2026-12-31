@@ -451,6 +451,7 @@ fn fixture<const N: usize>(
             );
             let headers = headers.to_ascii_lowercase();
             let pms = request == FILM
+                || request.ends_with("/media?excludeElements=Media")
                 || (request.starts_with("GET /library/metadata/")
                     && !request.ends_with("/userState")
                     && !request.starts_with("GET /library/metadata/matches?")
@@ -585,6 +586,64 @@ fn a_missing_movie_can_still_be_removed_and_denials_do_not_fake_success() {
 }
 
 #[test]
+fn restricted_profile_can_go_from_series_to_actor_to_movie_on_server() {
+    let series = json!({"type":"show","ratingKey":21,"title":"En mer",
+        "Role":[{"tag":"Maya Laurent","role":"Camille","tagKey":"1234567890abcdefabcdefab"}],
+        "Director":[{"tag":"Alix Val","id":43}]});
+    let movie = json!({"type":"movie","ratingKey":37,"title":"Brume",
+        "Role":[{"tag":"Maya Laurent","role":"Sophie","tagKey":"1234567890abcdefabcdefab"}]});
+    fixture(
+        [
+            (
+                "GET /library/metadata/21/children",
+                200,
+                json!({"Metadata":[{"type":"season","ratingKey":22,"parentRatingKey":21}]}),
+            ),
+            (
+                "GET /library/metadata/21",
+                200,
+                json!({"Metadata":[series]}),
+            ),
+            (
+                "GET /library/people/1234567890abcdefabcdefab/media?excludeElements=Media",
+                200,
+                json!({"Metadata":[series,movie]}),
+            ),
+            ("GET /library/metadata/37", 200, json!({"Metadata":[movie]})),
+        ],
+        |app, ctx| {
+            app.info = json!({"profileRestricted":true});
+            app.open(View::new("children", "En mer").with_id("21"), true);
+            settle(app, ctx);
+            let page = app.pilot_request("catalog.page", &json!({}), ctx).unwrap();
+            assert_eq!(page["people"][0]["role"], "Camille");
+            assert_eq!(page["people"][1]["job"], "Director");
+            assert_eq!(page["items"][0]["id"], "22");
+            app.pilot_request(
+                "catalog.select",
+                &json!({"id":page["people"][0]["id"]}),
+                ctx,
+            )
+            .unwrap();
+            let end = Instant::now() + Duration::from_secs(8);
+            assert_eq!(app.data["plexPending"], false);
+            while app.data["serverPending"] == true {
+                assert!(Instant::now() < end);
+                app.messages(ctx);
+                thread::sleep(Duration::from_millis(3));
+            }
+            assert_eq!(app.data["total"], 2);
+            app.pilot_request("catalog.select", &json!({"id":"37"}), ctx)
+                .unwrap();
+            settle(app, ctx);
+            assert_eq!(app.data["people"][0]["role"], "Sophie");
+            assert_eq!(app.history.last().unwrap().mode, "person");
+            assert!(app.playing.is_empty());
+        },
+    );
+}
+
+#[test]
 fn series_without_parent_guid_checks_the_show_and_preserves_playback_on_outage() {
     fixture(
         [
@@ -602,11 +661,6 @@ fn series_without_parent_guid_checks_the_show_and_preserves_playback_on_outage()
                 "GET /library/metadata/5d9c08641234567890abcdef/userState",
                 503,
                 Value::Null,
-            ),
-            (
-                "GET /library/metadata/21",
-                200,
-                json!({"Metadata":[{"type":"show","ratingKey":21,"guid":SHOW}]}),
             ),
             (
                 "GET /library/metadata/5d9c08641234567890abcdef/userState",

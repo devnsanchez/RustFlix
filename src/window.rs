@@ -28,6 +28,8 @@ mod grid_editor;
 mod home_grid;
 #[path = "navigation.rs"]
 mod navigation;
+#[path = "people_ui.rs"]
+mod people_ui;
 #[path = "pilot.rs"]
 mod pilot;
 #[path = "recommendations_ui.rs"]
@@ -281,12 +283,15 @@ impl Luma {
         };
         self.submit(job);
     }
+    fn push_history(&mut self, view: View) {
+        if self.history.len() >= 24 {
+            self.history.remove(0);
+        }
+        self.history.push(view);
+    }
     fn open(&mut self, view: View, keep: bool) {
         if keep {
-            if self.history.len() >= 24 {
-                self.history.remove(0);
-            }
-            self.history.push(self.view.clone());
+            self.push_history(self.view.clone());
         } else {
             self.history.clear();
         }
@@ -332,7 +337,11 @@ impl Luma {
         {
             self.data = Arc::new(Value::Null);
         }
-        if matches!(self.view.mode, "recommendations" | "recommendation") {
+        if self.view.mode == "person" {
+            self.load_filmography(s);
+        } else if self.view.mode == "plex-title" {
+            self.load_plex_title();
+        } else if matches!(self.view.mode, "recommendations" | "recommendation") {
             self.load_recommendations(force);
         } else if matches!(self.view.mode, "watchlist" | "discover") {
             self.load_watchlist();
@@ -341,7 +350,10 @@ impl Luma {
         }
     }
     fn back(&mut self) {
-        if self.screen == Screen::Library && self.discover_detail.take().is_some() {
+        if self.screen == Screen::Library
+            && self.view.mode != "plex-title"
+            && self.discover_detail.take().is_some()
+        {
             return;
         }
         if self.grid_editor.take().is_some() {
@@ -505,9 +517,21 @@ impl Luma {
                     }
                     continue;
                 }
-                Ok(Update::DiscoverInfo(serial, info)) => {
-                    if let Some(info) = info {
-                        self.merge_discover_info(serial, info);
+                Ok(Update::DiscoverInfo(serial, guid, info)) => {
+                    if self.serial == serial && self.data["creditRequest"] == guid {
+                        self.merge_discover_info(info);
+                    }
+                    continue;
+                }
+                Ok(Update::SeriesInfo(serial, result)) => {
+                    if self.serial == serial && self.view.mode == "children" {
+                        self.finish_series(result);
+                    }
+                    continue;
+                }
+                Ok(Update::Filmography(serial, global, result)) => {
+                    if self.serial == serial && self.view.mode == "person" {
+                        self.finish_filmography(global, result);
                     }
                     continue;
                 }
@@ -558,7 +582,9 @@ impl Luma {
                             self.error = "Connexion instable. Certaines rubriques n’ont pas pu être actualisées.".into();
                         }
                         self.data = Arc::new(data);
-                        self.check_membership();
+                        if !self.load_series() {
+                            self.check_membership();
+                        }
                     }
                     continue;
                 }

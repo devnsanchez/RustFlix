@@ -29,6 +29,14 @@ L’application utilise Rust, egui, OpenGL et libmpv. Elle communique directemen
 
 La barre de titre, le catalogue et les commandes de lecture reprennent le fond graphite et les commandes bleu clair de la suite. Le logo garde son rouge.
 
+### Distribution et filmographies dans la version 1.2.0
+
+Sur un film ou un épisode, descendez jusqu’à **Distribution** et **Équipe**. Sur une série, **Distribution et détails** mène directement au générique sous les saisons. Le générique d’un épisode peut différer de celui de la série. **Tout voir** déplie les noms supplémentaires.
+
+Sélectionnez un portrait ou un nom pour ouvrir la filmographie. Filtrez les titres par **Films**, **Séries** ou **Mon serveur**. La liste indique les personnages ou les métiers connus, du titre le plus récent au plus ancien. **Biographie** apparaît lorsque Plex fournit un texte. **Retour** ramène à la fiche précédente.
+
+Choisissez un titre **Mon serveur** pour ouvrir sa fiche ou ses saisons. Une ligne marquée **Plex** donne accès à la fiche publique, à la Watchlist et à la recherche d’une copie sur le serveur. La filmographie dépend des informations fournies par Plex. Les profils restreints consultent uniquement les titres du serveur dans cette vue.
+
 ### Nouveautés de la version 1.1.1
 
 La page [Recommandations](#recommandations) propose des films et des séries même si votre serveur ne les possède pas. Les huit Top 10 se parcourent sur une seule page verticale. Les classements se mettent à jour toutes les 30 minutes sans déplacer la page.
@@ -111,7 +119,7 @@ RustFlix actualise la sélection toutes les 30 minutes tant que la page reste ou
 Ouvrir **Watchlist** dans la barre du haut pour retrouver les ajouts les plus récents en premier. La liste se recharge à chaque ouverture et avec **Actualiser**.
 
 - Depuis la fiche d’un film ou la page des saisons, choisir **Ajouter à la Watchlist** ou **Retirer de la Watchlist**. Depuis un épisode, cette action concerne toute la série. Elle modifie directement la Watchlist du profil, indépendamment des listes de lecture du serveur.
-- Dans **Watchlist**, sélectionner une affiche pour retrouver le titre sur le serveur actif. RustFlix vérifie son identifiant Plex avant d’ouvrir le film ou les saisons. Si le titre est absent, il reste dans la Watchlist. **Retirer** sous une affiche le retire du profil sans toucher aux fichiers.
+- Dans **Watchlist**, sélectionner une affiche puis **Voir sur mon serveur**. RustFlix vérifie son identifiant Plex avant d’ouvrir le film ou les saisons. Si le titre est absent, il reste dans la Watchlist. **Retirer** sous une affiche le retire du profil sans toucher aux fichiers.
 - Les médias sans identifiant Plex Movie ou Plex TV Series compatible ne peuvent pas être ajoutés. Les affiches publiques de Plex et de TMDB sont chargées sans identifiant de session.
 
 ## Organiser l’accueil

@@ -107,6 +107,7 @@ impl Luma {
     pub(super) fn check_recommendation(&mut self, plex: &Value) {
         let serial = self.serial;
         let guid = value(plex, "id").to_owned();
+        Arc::make_mut(&mut self.data)["plexId"] = guid.clone().into();
         if let Some(server) = self.server.clone() {
             let guid = guid.clone();
             Arc::make_mut(&mut self.data)["availability"] = "checking".into();
@@ -527,6 +528,25 @@ impl Luma {
             2,
         );
         let summary = value(m, "summary");
+        if m["plexId"].is_string() {
+            let (line, _) = ui.allocate_exact_size(vec2(width, 48.), Sense::hover());
+            if button(
+                ui,
+                area(line.left() + MARGIN, line.top() + 4., 232., 40.),
+                "credits",
+                "Distribution et détails",
+                PERSON,
+                false,
+            ) {
+                let mut seed = m.clone();
+                seed["id"] = m["plexId"].clone();
+                if let Membership::Known { listed, .. } = self.membership {
+                    seed["inWatchlist"] = listed.into();
+                }
+                self.open_plex_title(&seed);
+                return;
+            }
+        }
         if !summary.is_empty() {
             Frame::NONE.inner_margin(Margin::same(30)).show(ui, |ui| {
                 ui.set_max_width((width - 65.).min(940.));

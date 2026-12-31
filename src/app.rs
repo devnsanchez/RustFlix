@@ -28,6 +28,8 @@ pub struct View {
     pub id: String,
     pub term: String,
     pub start: u32,
+    /// Reduced credit or catalog card retained while navigating back.
+    pub subject: Option<Arc<Value>>,
 }
 impl View {
     pub fn new(mode: &'static str, title: impl Into<String>) -> Self {
@@ -37,6 +39,7 @@ impl View {
             id: String::new(),
             term: String::new(),
             start: 0,
+            subject: None,
         }
     }
     pub fn with_id(mut self, id: &str) -> Self {
@@ -93,7 +96,9 @@ pub enum Update {
     Recommendations(u64, Result<Value, String>),
     RecommendationMatched(u64, Value),
     RecommendationServer(u64, Result<Option<Value>, String>),
-    DiscoverInfo(u64, Option<Value>),
+    DiscoverInfo(u64, String, Option<Value>),
+    SeriesInfo(u64, Result<Value, String>),
+    Filmography(u64, bool, Result<Value, String>),
     Local(PathBuf),
     Copies(u64, Result<offline::CopyPlan, String>),
     Positions(u64, Result<offline::Resume, String>),
@@ -557,6 +562,18 @@ impl Service {
                     }
                     "choose-list" => library::page(&server, "playlists", "", "", view.start),
                     "detail" => library::details(&server, &view.id),
+                    "person" => {
+                        let result = view
+                            .subject
+                            .as_deref()
+                            .ok_or_else(|| "Personne introuvable.".to_owned())
+                            .and_then(|person| library::filmography(&server, person, &current));
+                        if current() {
+                            let _ = sender.send(Ok(Update::Filmography(serial, false, result)));
+                            wake.request_repaint();
+                        }
+                        return;
+                    }
                     "home" => home(|mode| library::page_while(&server, mode, "", "", 0, &current)),
                     mode => library::page_while(
                         &server, mode, &view.id, &view.term, view.start, &current,

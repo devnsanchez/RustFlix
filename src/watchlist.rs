@@ -9,6 +9,8 @@ use reqwest::{
 use serde_json::{Value, json};
 use std::{collections::HashSet, time::Duration};
 
+mod people;
+
 const DISCOVER: &str = "https://discover.provider.plex.tv";
 const METADATA: &str = "https://metadata.provider.plex.tv";
 const INVALID: &str = "Identifiant de Watchlist invalide.";
@@ -320,8 +322,7 @@ impl Watchlist {
         Ok(None)
     }
 
-    // Search often returns just a year and artwork. Fetch the synopsis only
-    // when the profile opens a result and keep raw account data off the UI.
+    // Load the full credits only when the profile opens a title.
     pub fn information(&self, guid: &str) -> Option<Value> {
         let (_, key) = parse(guid)?;
         let req = self
@@ -330,8 +331,13 @@ impl Watchlist {
             .query(&[("includeUserState", "1")])
             .timeout(Duration::from_secs(5));
         let root = server::read_json(req).ok()?;
-        let info = discover_card(&root["MediaContainer"]["Metadata"][0])?;
-        (info["id"] == guid).then_some(info)
+        let raw = &root["MediaContainer"]["Metadata"][0];
+        let mut info = discover_card(raw)?;
+        if info["id"] != guid {
+            return None;
+        }
+        crate::credits::enrich(&mut info, raw);
+        Some(info)
     }
 
     pub fn contains(&self, guid: &str) -> Result<bool, String> {
