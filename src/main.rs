@@ -6,6 +6,7 @@ mod art;
 mod credits;
 mod features;
 mod instance;
+mod intro;
 mod library;
 mod media;
 mod offline;

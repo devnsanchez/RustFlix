@@ -18,6 +18,8 @@ use std::{
 mod breadcrumbs;
 #[path = "catalog.rs"]
 mod catalog;
+#[path = "detail_art.rs"]
+mod detail_art;
 #[path = "download_queue.rs"]
 mod download_queue;
 #[path = "downloads.rs"]
@@ -63,6 +65,7 @@ enum Screen {
 }
 
 pub struct Luma {
+    intro: crate::intro::Intro,
     pilot: Option<crate::rustpilot::Server>,
     custom_frame: bool,
     api: Service,
@@ -152,6 +155,7 @@ impl Luma {
             .unwrap_or_default();
         let api = Service::new(&dir, ctx)?;
         Ok(Self {
+            intro: crate::intro::Intro::default(),
             pilot: None,
             custom_frame: false,
             api,
@@ -1195,6 +1199,7 @@ impl eframe::App for Luma {
             if self.playing.is_empty() {
                 host.finish();
             } else {
+                self.intro.finish();
                 host.begin(self.settings.fullscreen);
                 let ready = host.forward(ctx);
                 CentralPanel::default()
@@ -1228,6 +1233,9 @@ impl eframe::App for Luma {
                     });
                 return;
             }
+        }
+        if self.benchmark.is_none() && self.closing.is_none() && self.intro.show(ctx) {
+            return;
         }
         if ctx.input(|i| i.key_pressed(Key::F11)) {
             ctx.send_viewport_cmd(ViewportCommand::Fullscreen(

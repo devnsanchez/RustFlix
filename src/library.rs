@@ -106,6 +106,17 @@ fn image<'a>(v: &'a Value, fields: &[&str]) -> &'a str {
         .unwrap_or_default()
 }
 
+fn title_image<'a>(v: &'a Value, fields: &[&str], poster: bool) -> &'a str {
+    let path = image(v, fields);
+    if !path.is_empty() {
+        return path;
+    }
+    crate::art::variants(v, poster)
+        .filter_map(|url| url.split(['?', '#']).next())
+        .find(|path| valid_image_path(path))
+        .unwrap_or_default()
+}
+
 pub fn valid_part_path(path: &str) -> bool {
     let Some(rest) = path.strip_prefix("/library/parts/") else {
         return false;
@@ -240,9 +251,10 @@ fn item(v: &Value) -> Option<Value> {
     let thumb = if kind == "episode" {
         image(v, &["grandparentThumb", "parentThumb", "thumb"])
     } else {
-        image(
+        title_image(
             v,
             &["thumb", "composite", "parentThumb", "grandparentThumb"],
+            true,
         )
     };
     let art = if kind == "photo" {
@@ -251,7 +263,7 @@ fn item(v: &Value) -> Option<Value> {
     } else if kind == "episode" {
         image(v, &["art", "grandparentArt", "parentArt", "thumb"])
     } else {
-        image(v, &["art", "parentArt", "grandparentArt"])
+        title_image(v, &["art", "parentArt", "grandparentArt"], false)
     };
     let genres = rows(&v["Genre"])
         .iter()
@@ -1311,6 +1323,20 @@ mod tests {
                 {"id":"4","title":"Photos","kind":"photo"}
             ])
         );
+    }
+
+    #[test]
+    fn server_named_artwork_preserves_local_paths_and_discards_queries() {
+        let raw = json!({"title":"En mer","type":"show","ratingKey":4,
+        "Image":[
+            {"type":"coverPoster","url":"https://bad.example/poster.jpg"},
+            {"type":"coverPoster","url":"/library/metadata/4/thumb/123?private"},
+            {"type":"background","url":"/library/metadata/4/art/456#private"}
+        ]});
+        let card = item(&raw).unwrap();
+        assert_eq!(card["thumb"], "/library/metadata/4/thumb/123");
+        assert_eq!(card["art"], "/library/metadata/4/art/456");
+        assert!(!card.to_string().contains("private"));
     }
 
     #[test]

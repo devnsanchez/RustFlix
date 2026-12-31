@@ -67,12 +67,19 @@ fn card(raw: &Value, listed: Option<bool>) -> Option<Value> {
         .filter_map(|item| item["tag"].as_str())
         .collect::<Vec<_>>()
         .join(" · ");
+    let artwork = |field: &str, poster| {
+        raw[field]
+            .as_str()
+            .into_iter()
+            .chain(art::variants(raw, poster))
+            .find_map(art::plex_poster)
+    };
     Some(json!({
         "id":guid, "kind":media, "title":title, "inWatchlist":listed,
         "year":number(&raw["year"]), "summary":raw["summary"].as_str().unwrap_or_default(),
         "duration":number(&raw["duration"]), "genres":genres,
-        "thumb":raw["thumb"].as_str().and_then(art::plex_poster),
-        "art":raw["art"].as_str().and_then(art::plex_poster),
+        "thumb":artwork("thumb", true),
+        "art":artwork("art", false),
     }))
 }
 
@@ -523,6 +530,25 @@ mod tests {
     }
 
     #[test]
+    fn discover_uses_separate_validated_poster_and_background_variants() {
+        let raw = json!({"title":"En mer","type":"movie","ratingKey":KEY,
+        "thumb":"https://bad.example/private.jpg",
+        "Image":[
+            {"type":"clearLogo","url":"https://metadata-static.plex.tv/logo.png"},
+            {"type":"coverPoster","url":"/library/metadata/4/thumb"},
+            {"type":"coverPoster","url":"https://metadata-static.plex.tv/cover.jpg"},
+            {"type":"background","url":"https://image.tmdb.org/t/p/original/background.jpg"}
+        ]});
+        let card = discover_card(&raw).unwrap();
+        assert_eq!(card["thumb"], "https://metadata-static.plex.tv/cover.jpg");
+        assert_eq!(
+            art::public_poster(card["art"].as_str().unwrap(), 3840).as_deref(),
+            Some("https://image.tmdb.org/t/p/original/background.jpg")
+        );
+        assert!(!card.to_string().contains("private"));
+    }
+
+    #[test]
     fn discover_search_uses_profile_and_keeps_distinct_external_titles() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let mut list = Watchlist::new(server::client().unwrap(), "device".into(), "fixture".into());
@@ -565,6 +591,7 @@ mod tests {
                 ]}
             ]}}).to_string();
             write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            crate::stream::finish(&socket);
         });
         let page = list.search(" Été & mer ", 0).unwrap();
         worker.join().unwrap();

@@ -108,6 +108,58 @@ fn sized_layout(ctx: &Context, app: &mut Luma, width: f32, height: f32) -> Vec<(
 }
 
 #[test]
+fn plex_cover_refresh_preserves_edits_and_only_one_return_action() {
+    let ctx = Context::default();
+    let mut app = sample(&ctx);
+    let id = "plex://movie/5d9c08641234567890abcdef";
+    app.view = View::new("plex-title", "Le phare");
+    app.discover_detail = Some(id.into());
+    app.history.push(View::new("home", "Accueil"));
+    app.data = Arc::new(
+        json!({"items":[{"kind":"movie", "id":id, "title":"Le phare",
+        "art":"old", "thumb":"cover", "inWatchlist":true}], "creditRequest":id}),
+    );
+    app.merge_discover_info(Some(
+        json!({"id":id,"art":"full","thumb":"","inWatchlist":false}),
+    ));
+    let item = &app.data["items"][0];
+    assert_eq!(item["art"], "full");
+    assert_eq!(item["thumb"], "cover");
+    assert_eq!(item["inWatchlist"], true);
+    for width in [626., 820., 1000., 1280., 1920., 2560., 3840.] {
+        let labels = sized_layout(&ctx, &mut app, width, 1080.);
+        assert_eq!(labels.iter().filter(|(s, _)| s == "Retour").count(), 1);
+        let back = visible(&labels, "Retour");
+        let title = visible(&labels, "Le phare");
+        let search = visible(&labels, "Voir sur mon serveur");
+        assert!(back.top() > app.bar_height(width));
+        assert!(title.bottom() < search.top() && search.right() < width);
+    }
+}
+
+#[test]
+fn completed_items_have_a_folder_action_in_list_and_details() {
+    let ctx = Context::default();
+    let mut app = sample(&ctx);
+    let item = json!({"id":"8","title":"Le phare","kind":"movie","protected":true,
+        "duration":6005000,"bytes":1659342425});
+    app.view = View::new("offline", "Téléchargements");
+    app.data = Arc::new(json!({"items":[item], "total":1}));
+    for width in [820., 1280., 2560.] {
+        let labels = sized_layout(&ctx, &mut app, width, 840.);
+        let reveal = visible(&labels, "Ouvrir le dossier");
+        assert!(reveal.left() > visible(&labels, "Le phare").right());
+        assert!(reveal.right() < width);
+    }
+    app.view = View::new("file", "Le phare").with_id("8");
+    app.data = Arc::new(item);
+    for width in [626., 820., 1280.] {
+        let labels = sized_layout(&ctx, &mut app, width, 1080.);
+        assert!(visible(&labels, "Ouvrir le dossier").right() < width);
+    }
+}
+
+#[test]
 fn credits_and_filmography_fit_both_window_sizes() {
     let ctx = Context::default();
     let mut app = sample(&ctx);

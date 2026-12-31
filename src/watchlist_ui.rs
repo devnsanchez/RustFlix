@@ -18,6 +18,7 @@ pub(super) enum Membership {
 impl Luma {
     pub(super) fn show_discover_item(&mut self, item: &Value) {
         let guid = value(item, "id").to_owned();
+        self.art.reset(false);
         self.discover_detail = Some(guid.clone());
         if !item["people"].is_array()
             && let Some(list) = self.watchlist.clone()
@@ -57,7 +58,9 @@ impl Luma {
                 "people",
                 "tagline",
             ] {
-                if (item[key].is_null() || item[key] == "") && !info[key].is_null() {
+                let better_art = matches!(key, "thumb" | "art") && !value(&info, key).is_empty();
+                if better_art || ((item[key].is_null() || item[key] == "") && !info[key].is_null())
+                {
                     item[key] = info[key].take();
                 }
             }
@@ -109,23 +112,9 @@ impl Luma {
         let w = ui.available_width();
         let h = (w * 0.39).clamp(350., 490.);
         let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
-        let x = r.left() + (w * 0.042).clamp(30., 76.);
-        let y = r.top() + 26.;
-        let wide = value(m, "art");
-        if !wide.is_empty() {
-            if let Some(tex) = self.art.get(self.server.as_ref(), wide, true) {
-                paint_texture(ui, r, &tex, 0);
-                fade(ui, r);
-            }
-        } else if let Some(tex) = self.art.get(self.server.as_ref(), value(m, "thumb"), false) {
-            let ph = h - 60.;
-            paint_texture(
-                ui,
-                area(r.right() - ph / 1.5 - 40., y, ph / 1.5, ph),
-                &tex,
-                5,
-            );
-        }
+        let text = self.detail_art(ui, r, m, 0.).text;
+        let x = text.left();
+        let y = r.top() + (h * 0.09).min(40.);
         if button(
             ui,
             area(x, y, 162., 36.),
@@ -154,17 +143,30 @@ impl Luma {
             true,
             ACCENT,
         );
-        let tw = (w * 0.62).min(840.);
-        let size = (w * 0.045).clamp(32., 54.);
-        clipped(
-            ui,
-            area(x, y + 89., tw, 2.7 * size),
-            value(m, "title"),
-            size,
-            true,
-            FG,
-            2,
-        );
+        let tw = text.width();
+        let size = (w * 0.045).clamp(30., 54.).min((h - 265.) / 2.7);
+        let mut job =
+            epaint::text::LayoutJob::simple(value(m, "title").to_owned(), font(size, true), FG, tw);
+        job.wrap.max_rows = 2;
+        let title = ui.painter().layout_job(job);
+        let top = pos2(x, y + 89.);
+        let summary_y = top.y + title.size().y + 14.;
+        ui.painter().galley(top, title, FG);
+        let buttons = r.bottom() - 86.;
+        let summary = value(m, "summary");
+        // Use the space below short titles when the whole synopsis fits.
+        // Never truncate the full text or repeat it below the artwork.
+        let inline_summary =
+            !summary.is_empty() && summary_y + 24. <= buttons - 52. && summary.len() <= 1200 && {
+                let body =
+                    ui.painter()
+                        .layout(summary.to_owned(), font(17., false), PALE, tw.min(600.));
+                let fits = summary_y + body.size().y <= buttons - 52.;
+                if fits {
+                    ui.painter().galley(pos2(x, summary_y), body, PALE);
+                }
+                fits
+            };
         let mut meta = Vec::new();
         if num(m, "year") > 0 {
             meta.push(num(m, "year").to_string());
@@ -175,7 +177,6 @@ impl Luma {
         if !value(m, "genres").is_empty() {
             meta.push(value(m, "genres").into());
         }
-        let buttons = r.bottom() - 86.;
         clipped(
             ui,
             area(x, buttons - 44., tw, 32.),
@@ -185,12 +186,18 @@ impl Luma {
             FG,
             1,
         );
-        self.plex_toggle(ui, area(x, buttons, 240., 46.), m, true);
+        let compact = tw < 474.;
+        let first = if compact { 146. } else { 240. };
+        self.plex_toggle(ui, area(x, buttons, first, 46.), m, !compact);
         if button(
             ui,
-            area(x + 252., buttons, 222., 46.),
+            area(x + first + 12., buttons, (tw - first - 12.).min(222.), 46.),
             "on-server",
-            "Voir sur mon serveur",
+            if tw < 370. {
+                "Mon serveur"
+            } else {
+                "Voir sur mon serveur"
+            },
             SERVER,
             false,
         ) {
@@ -203,8 +210,7 @@ impl Luma {
         }
         Frame::NONE.inner_margin(Margin::same(30)).show(ui, |ui| {
             ui.set_max_width((w - 65.).min(820.));
-            let summary = value(m, "summary");
-            if !summary.is_empty() {
+            if !inline_summary && !summary.is_empty() {
                 ui.label(RichText::new(summary).font(font(17., false)).color(PALE));
             }
             ui.label(

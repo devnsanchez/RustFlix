@@ -7,7 +7,7 @@ use ring::{
 };
 use std::{
     fs::File,
-    io::{self, Read, Seek, SeekFrom, Write},
+    io::{self, BufWriter, Read, Seek, SeekFrom, Write},
     path::Path,
 };
 use windows_sys::Win32::{
@@ -82,8 +82,8 @@ fn cipher(secret: &[u8; 32]) -> Result<LessSafeKey, String> {
         .map(LessSafeKey::new)
         .map_err(|_| PROTECTION.into())
 }
-// A copy is written once, sequentially, and never appended to. A retry
-// generates a fresh key. The same block number cannot recur under that key.
+// Each block is written once. A retry generates a fresh key. Two network
+// readers can only feed disjoint, sequential intervals under the same key.
 fn nonce(index: u64) -> Nonce {
     Nonce::assume_unique_for_key((index as u128).to_be_bytes()[4..].try_into().unwrap())
 }
@@ -96,20 +96,37 @@ pub(super) fn encoded_len(bytes: u64) -> Option<u64> {
 }
 
 pub(super) struct Writer {
-    file: File,
+    file: BufWriter<File>,
     cipher: LessSafeKey,
+    position: u64,
+    first: Interval,
+    tail: Option<Interval>,
+}
+
+struct Interval {
     block: u64,
+    limit: u64,
     pending: Zeroizing<Vec<u8>>,
+}
+impl Interval {
+    fn new(block: u64, limit: u64) -> Self {
+        Self {
+            block,
+            limit,
+            pending: Zeroizing::new(Vec::with_capacity(BLOCK_SIZE + TAG)),
+        }
+    }
 }
 pub(super) struct Prepared(LessSafeKey);
 impl Prepared {
     // Consuming the prepared key prevents a second writer using its nonces.
     pub fn open(self, file: File) -> Writer {
         Writer {
-            file,
+            file: BufWriter::with_capacity(4 * (BLOCK_SIZE + TAG), file),
             cipher: self.0,
-            block: 0,
-            pending: Zeroizing::new(Vec::with_capacity(BLOCK_SIZE + TAG)),
+            position: 0,
+            first: Interval::new(0, u32::MAX as u64),
+            tail: None,
         }
     }
 }
@@ -121,34 +138,84 @@ impl Writer {
     pub fn new(file: File, secret: &mut [u8; 32]) -> Result<Self, String> {
         Ok(Self::prepare(secret)?.open(file))
     }
-    fn flush_block(&mut self) -> Result<(), String> {
-        if self.block >= u32::MAX as u64 {
+    pub fn split_at(&mut self, offset: u64) -> Result<(), String> {
+        let boundary = offset / BLOCK_SIZE as u64;
+        if self.first.block != 0
+            || !self.first.pending.is_empty()
+            || self.tail.is_some()
+            || !offset.is_multiple_of(BLOCK_SIZE as u64)
+            || boundary == 0
+            || boundary >= self.first.limit
+        {
             return Err(STORAGE.into());
         }
-        self.cipher
-            .seal_in_place_append_tag(nonce(self.block), Aad::empty(), &mut *self.pending)
-            .map_err(|_| PROTECTION)?;
-        self.file.write_all(&self.pending).map_err(|_| STORAGE)?;
-        self.block += 1;
-        self.pending.clear();
+        self.tail = Some(Interval::new(boundary, self.first.limit));
+        self.first.limit = boundary;
         Ok(())
     }
-    pub fn push(&mut self, mut data: &[u8]) -> Result<(), String> {
+    fn interval(&mut self, tail: bool) -> Result<&mut Interval, String> {
+        if tail {
+            self.tail.as_mut().ok_or_else(|| STORAGE.into())
+        } else {
+            Ok(&mut self.first)
+        }
+    }
+    fn flush_block(&mut self, tail: bool) -> Result<(), String> {
+        let part = if tail {
+            self.tail.as_mut().ok_or(STORAGE)?
+        } else {
+            &mut self.first
+        };
+        if part.block >= part.limit {
+            return Err(STORAGE.into());
+        }
+        if self.position != part.block {
+            self.file
+                .seek(SeekFrom::Start(part.block * (BLOCK_SIZE + TAG) as u64))
+                .map_err(|_| STORAGE)?;
+        }
+        self.cipher
+            .seal_in_place_append_tag(nonce(part.block), Aad::empty(), &mut *part.pending)
+            .map_err(|_| PROTECTION)?;
+        part.block += 1;
+        self.file.write_all(&part.pending).map_err(|_| STORAGE)?;
+        self.position = part.block;
+        part.pending.clear();
+        Ok(())
+    }
+    pub fn push(&mut self, data: &[u8]) -> Result<(), String> {
+        self.push_part(false, data)
+    }
+    pub fn push_part(&mut self, tail: bool, mut data: &[u8]) -> Result<(), String> {
         while !data.is_empty() {
-            let n = data.len().min(BLOCK_SIZE - self.pending.len());
-            self.pending.extend_from_slice(&data[..n]);
+            let part = self.interval(tail)?;
+            let n = data.len().min(BLOCK_SIZE - part.pending.len());
+            part.pending.extend_from_slice(&data[..n]);
             data = &data[n..];
-            if self.pending.len() == BLOCK_SIZE {
-                self.flush_block()?;
+            if part.pending.len() == BLOCK_SIZE {
+                self.flush_block(tail)?;
             }
         }
         Ok(())
     }
     pub fn finish(mut self) -> Result<(), String> {
-        if !self.pending.is_empty() {
-            self.flush_block()?;
+        if self.tail.is_some()
+            && (self.first.block != self.first.limit || !self.first.pending.is_empty())
+        {
+            return Err(STORAGE.into());
         }
-        self.file.sync_all().map_err(|_| STORAGE.into())
+        if !self.first.pending.is_empty() {
+            self.flush_block(false)?;
+        }
+        if self
+            .tail
+            .as_ref()
+            .is_some_and(|part| !part.pending.is_empty())
+        {
+            self.flush_block(true)?;
+        }
+        self.file.flush().map_err(|_| STORAGE)?;
+        self.file.get_ref().sync_all().map_err(|_| STORAGE.into())
     }
 }
 

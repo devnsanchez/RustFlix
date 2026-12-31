@@ -30,15 +30,15 @@ struct Relay {
 // Never splice two versions of a film. Only a known byte interval and a
 // validator suitable for If-Range allow a retry on the same connection.
 #[derive(PartialEq)]
-struct Segment {
-    first: u64,
-    last: u64,
-    total: u64,
-    validator: header::HeaderValue,
+pub(crate) struct Segment {
+    pub(crate) first: u64,
+    pub(crate) last: u64,
+    pub(crate) total: u64,
+    pub(crate) validator: header::HeaderValue,
 }
 
 impl Segment {
-    fn identify(status: StatusCode, headers: &header::HeaderMap) -> Option<Self> {
+    pub(crate) fn identify(status: StatusCode, headers: &header::HeaderMap) -> Option<Self> {
         let single = |name| {
             let mut values = headers.get_all(name).iter();
             let value = values.next()?;

@@ -428,6 +428,8 @@ impl Luma {
                     ))
                     .color(DIM),
                 );
+                let (folder, _) = ui.allocate_exact_size(vec2(178., 36.), Sense::hover());
+                self.folder_button(ui, folder, m);
                 if pending || m["protected"] != true {
                     if self.server.as_ref().is_some_and(Server::can_download) {
                         let label = if pending { "Terminer la protection" } else { "Protéger cette copie" };

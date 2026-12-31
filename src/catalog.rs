@@ -690,32 +690,46 @@ impl Luma {
         };
         let (r, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         if ui.is_rect_visible(r) {
-            let path = ["art", "still", "thumb"]
-                .iter()
-                .map(|k| value(m, k))
-                .find(|path| !path.is_empty())
-                .unwrap_or_default();
-            if let Some(tex) = self.art.get(self.server.as_ref(), path, true) {
-                paint_texture(
-                    ui,
-                    area(r.left() + width * 0.2, r.top(), width * 0.8, height),
-                    &tex,
-                    0,
-                );
-                fade(ui, r);
+            let left = r.left() + (width * 0.042).clamp(30., 76.);
+            let separate_actions = details && width < 1040.;
+            let text = if details {
+                self.detail_art(ui, r, m, if separate_actions { 96. } else { 0. })
+                    .text
             } else {
-                self.backdrop(ui, r);
-            }
+                let path = ["art", "still"]
+                    .iter()
+                    .map(|k| value(m, k))
+                    .find(|path| !path.is_empty() && *path != value(m, "thumb"));
+                let frame = r.with_min_x(r.left() + width * 0.2);
+                if let Some(tex) = path.and_then(|p| {
+                    self.art.backdrop(
+                        self.server.as_ref(),
+                        p,
+                        frame.width() * ui.ctx().pixels_per_point(),
+                    )
+                }) {
+                    paint_texture(ui, frame, &tex, 0);
+                    fade(ui, r);
+                } else {
+                    self.backdrop(ui, r);
+                }
+                area(
+                    left,
+                    r.top(),
+                    (width * 0.58).max(368.).min(width - 40.),
+                    height,
+                )
+            };
             let offset = num(m, "offset");
             let resume = offset > 0 && offset < num(m, "duration");
-            let x = r.left() + (width * 0.042).clamp(30., 76.);
+            let x = text.left();
             let y = r.top() + height * 0.12;
             let name = if value(m, "kind") == "episode" && !value(m, "show").is_empty() {
                 value(m, "show")
             } else {
                 value(m, "title")
             };
-            let text_width = (width * 0.58).max(368.).min(width - 40.);
+            let text_width = text.width();
             let size = (width * 0.050).clamp(32., 66.).min(height * 0.15);
             label(
                 ui,
@@ -808,8 +822,9 @@ impl Luma {
             let season_link = m["kind"] == "episode"
                 && self.view.mode != "file"
                 && !value(m, "seasonId").is_empty();
+            let x = if separate_actions { left } else { x };
             let bw = if resume {
-                if season_link && width < 680. {
+                if width < 680. && (season_link || details) {
                     200.
                 } else {
                     240.
@@ -1191,22 +1206,9 @@ impl Luma {
             return;
         }
         let item = &items[highlighted.unwrap_or(0)];
-        let path = value(item, "art");
-        if !path.is_empty()
-            && let Some(tex) = self.art.get(self.server.as_ref(), path, true)
-        {
-            paint_texture(ui, r, &tex, 0);
-            fade(ui, r);
-        } else {
-            self.backdrop(ui, r);
-        }
-        // Darken the entire text column, including the last word on white artwork.
-        let x = r.left() + 28.;
-        let text_width = (r.width() * 0.62).clamp(380., 660.).min(r.width() - 56.);
-        let end = (x + text_width + 8.).min(r.right());
-        let veil = Color32::from_black_alpha(154);
-        ui.painter().rect_filled(r.with_max_x(end), 0, veil);
-        gradient(ui, r.with_min_x(end), veil, Color32::TRANSPARENT, false);
+        let text = self.detail_art(ui, r, item, 0.).text;
+        let x = text.left();
+        let text_width = text.width().min(660.);
         let y = r.top() + if compact { 14. } else { 22. };
         let progress = summary.status(items.len());
         let has_episode = highlighted.is_some() && !value(item, "title").trim().is_empty();

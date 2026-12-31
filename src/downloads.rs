@@ -114,7 +114,75 @@ fn transfer_row(ui: &mut Ui, panel: Rect, job: &DownloadJob, waiting: bool) -> b
     button(ui, cancel, &format!("{key}-{}", t.id), text, "", false)
 }
 
+// No command line or file association. A single absolute item ID with zero
+// children asks Explorer to select that item in its containing folder.
+#[cfg(windows)]
+fn show_in_folder(path: &std::path::Path) -> bool {
+    use std::{os::windows::ffi::OsStrExt, ptr};
+    use windows_sys::Win32::{
+        System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
+        UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems},
+    };
+    let wide: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: the UTF-16 path lives through parsing, the PIDL through selection.
+    // Balance both S_OK and S_FALSE on this thread, and free the PIDL exactly once.
+    unsafe {
+        if CoInitializeEx(ptr::null(), COINIT_APARTMENTTHREADED as u32) < 0 {
+            return false;
+        }
+        let item = ILCreateFromPathW(wide.as_ptr());
+        let shown = !item.is_null() && SHOpenFolderAndSelectItems(item, 0, ptr::null(), 0) >= 0;
+        if !item.is_null() {
+            ILFree(item);
+        }
+        CoUninitialize();
+        shown
+    }
+}
+
 impl Luma {
+    pub(super) fn folder_button(&mut self, ui: &mut Ui, rect: Rect, item: &Value) {
+        let id = value(item, "id");
+        let caption = "Ouvrir le dossier";
+        let tooltip = if item["protected"] == true {
+            "Ouvrir le dossier et sélectionner la copie chiffrée, lisible dans RustFlix"
+        } else {
+            "Ouvrir le dossier et sélectionner la copie locale"
+        };
+        let clicked = if rect.width() < 150. {
+            tool_with_id(ui, rect, tooltip, "\u{E838}", ("reveal", id))
+        } else {
+            button_response(
+                ui,
+                rect,
+                &format!("reveal-{id}"),
+                caption,
+                "\u{E838}",
+                false,
+            )
+            .on_hover_text(tooltip)
+            .clicked()
+        };
+        if !clicked {
+            return;
+        }
+        let Some(root) = self.extra.root.as_ref() else {
+            self.error = "Aucun dossier de téléchargement pour ce profil.".into();
+            return;
+        };
+        match crate::offline::download_path(root, id) {
+            Err(message) => self.error = message,
+            Ok(path) => {
+                #[cfg(windows)]
+                if show_in_folder(&path) {
+                    self.error.clear();
+                    return;
+                }
+                self.error = "Impossible d’ouvrir ce dossier dans l’Explorateur Windows.".into();
+            }
+        }
+    }
+
     pub(super) fn downloads_header(&mut self, ui: &mut Ui, mut content: Rect) -> Rect {
         let r = content.shrink2(vec2(30., 0.));
         let at = |dy| r.left_top() + vec2(0., dy);
@@ -241,10 +309,15 @@ impl Luma {
             }
             let r = r.shrink2(vec2(30., 0.));
             let id = value(item, "id");
-            let response = hit(ui, r, ("download-file", id));
+            let width = if r.width() >= 710. { 178. } else { 42. };
+            let folder = area(r.right() - width - 12., r.center().y - 20., width, 40.);
+            let body = r.with_max_x(folder.left() - 8.);
+            let response = hit(ui, body, ("download-file", id));
             let over = response.hovered() || response.has_focus();
             ui.painter()
                 .rect_filled(r, 9, if over { PANEL } else { BAR });
+            self.folder_button(ui, folder, item);
+            let r = body;
             let check = r.left_center() + vec2(31., 0.);
             ui.painter().circle_filled(check, 13., ACCENT);
             icon(ui, check, CHECK, 14., ON_ACCENT);

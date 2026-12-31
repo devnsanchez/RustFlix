@@ -25,6 +25,8 @@ use zeroize::{Zeroize, Zeroizing};
 
 #[path = "offline_protection.rs"]
 mod protection;
+#[path = "offline_transfer.rs"]
+mod transfer;
 #[path = "offline_upgrade.rs"]
 mod upgrade;
 pub use upgrade::Protection;
@@ -311,6 +313,13 @@ fn reader_at(rec: &Record, dir: &Path) -> Result<protection::Reader, String> {
         return Err(INVALID.into());
     }
     protection::Reader::new(file, rec.bytes, rec.key.as_ref().map(|k| &k.0))
+}
+
+/// Resolve the actual, verified copy, including a migrated protected subfolder.
+/// This path stays local to the interactive file manager action.
+pub fn download_path(root: &Path, id: &str) -> Result<PathBuf, String> {
+    let (_, dir) = stored(root, id)?;
+    Ok(dir.join(DATA))
 }
 
 pub fn find(root: &Path, id: &str) -> Result<Value, String> {
@@ -636,10 +645,42 @@ type Block = Box<[u8]>;
 
 enum Event {
     Size(u64),
+    Split(u64, mpsc::SyncSender<Block>),
     Bytes(Block, usize),
+    Tail(Block, usize),
     Done,
 }
 type Packet = Result<Event, String>;
+
+fn valid_media(headers: &header::HeaderMap) -> bool {
+    headers
+        .get_all(header::CONTENT_ENCODING)
+        .iter()
+        .all(|v| v == "identity")
+        && headers.get_all(header::CONTENT_TYPE).iter().all(|v| {
+            let mime = v
+                .to_str()
+                .unwrap_or("")
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            mime.starts_with("video/")
+                || mime.starts_with("audio/")
+                || matches!(
+                    mime.as_str(),
+                    "application/octet-stream" | "application/ogg" | "application/x-matroska"
+                )
+        })
+}
+
+fn media_request(server: &Server, path: &str) -> Result<reqwest::blocking::RequestBuilder, String> {
+    Ok(server
+        .request(Method::GET, path)?
+        .query(&[("download", "1")])
+        .header(header::ACCEPT_ENCODING, "identity"))
+}
 
 fn source(
     server: &Server,
@@ -662,35 +703,10 @@ fn source(
     }
     // Sending this marker detects cancellation during the metadata request.
     tx.send(Ok(Event::Size(0))).map_err(|_| CANCELLED)?;
-    let reply = server::checked(
-        server
-            .request(Method::GET, &path)?
-            .query(&[("download", "1")])
-            .header(header::ACCEPT_ENCODING, "identity")
-            .send(),
-    )?;
+    let reply = server::checked(media_request(server, &path)?.send())?;
     if reply.status() != StatusCode::OK
         || reply.headers().contains_key(header::CONTENT_RANGE)
-        || reply
-            .headers()
-            .get(header::CONTENT_ENCODING)
-            .is_some_and(|v| v != "identity")
-        || reply.headers().get(header::CONTENT_TYPE).is_some_and(|v| {
-            let mime = v
-                .to_str()
-                .unwrap_or("")
-                .split(';')
-                .next()
-                .unwrap_or("")
-                .trim()
-                .to_ascii_lowercase();
-            !(mime.starts_with("video/")
-                || mime.starts_with("audio/")
-                || matches!(
-                    mime.as_str(),
-                    "application/octet-stream" | "application/ogg" | "application/x-matroska"
-                ))
-        })
+        || !valid_media(reply.headers())
     {
         return Err("Plex n’a pas renvoyé un fichier multimédia complet.".into());
     }
@@ -708,13 +724,17 @@ fn source(
         None => return Err("Plex n’a pas précisé la taille du fichier.".into()),
     };
     tx.send(Ok(Event::Size(total))).map_err(|_| CANCELLED)?;
-    send_body(reply, tx, returned)
+    if let Some(range) = transfer::parallel_range(reply.headers()) {
+        return transfer::split(server, &path, reply, range, tx, returned);
+    }
+    send_body(reply, tx, returned, Event::Bytes)
 }
 
 fn send_body(
     mut reply: impl Read,
     tx: &mpsc::SyncSender<Packet>,
     returned: mpsc::Receiver<Block>,
+    bytes: fn(Block, usize) -> Event,
 ) -> Result<(), String> {
     // Allocate on demand, then reuse the same storage for the rest of the file.
     // Closing the return channel also wakes a reader waiting for a free block.
@@ -726,8 +746,7 @@ fn send_body(
         if n == 0 {
             return Ok(());
         }
-        tx.send(Ok(Event::Bytes(buffer, n)))
-            .map_err(|_| CANCELLED)?;
+        tx.send(Ok(bytes(buffer, n))).map_err(|_| CANCELLED)?;
     }
     Err(CANCELLED.into())
 }
@@ -786,6 +805,8 @@ pub fn download(
         })
         .map_err(|_| "Impossible de démarrer le téléchargement.")?;
     let mut total = 0;
+    let mut second = None;
+    let mut readers = 1;
     let mut last = Instant::now();
     loop {
         check()?;
@@ -796,22 +817,38 @@ pub fn download(
                 return Err("Le téléchargement a été interrompu.".into());
             }
         };
+        let tail = matches!(event, Event::Tail(..));
         match event {
             Event::Size(n) => {
                 total = n;
                 progress(0, total);
             }
-            Event::Bytes(buffer, n) => {
-                file.push(&buffer[..n])?;
+            Event::Split(offset, channel) => {
+                file.split_at(offset)?;
+                second = Some(channel);
+                readers = 2;
+            }
+            Event::Bytes(buffer, n) | Event::Tail(buffer, n) => {
+                let pool = if tail {
+                    second.as_ref().ok_or(INVALID)?
+                } else {
+                    &recycle
+                };
+                file.push_part(tail, &buffer[..n])?;
                 rec.bytes += n as u64;
                 // All blocks fit, even if the reader is stalled or already at EOF.
-                let _ = recycle.send(buffer);
+                let _ = pool.send(buffer);
                 if last.elapsed() >= Duration::from_millis(200) {
                     progress(rec.bytes, total);
                     last = Instant::now();
                 }
             }
-            Event::Done => break,
+            Event::Done => {
+                readers -= 1;
+                if readers == 0 {
+                    break;
+                }
+            }
         }
     }
     if rec.bytes == 0 || (total != 0 && total != rec.bytes) {
@@ -843,6 +880,8 @@ mod tests {
     const WAIT: Duration = Duration::from_secs(5);
     static NETWORK_TEST: Mutex<()> = Mutex::new(());
 
+    mod transfer;
+
     #[test]
     fn download_reuses_a_bounded_set_of_blocks() {
         let body: Vec<_> = (0..BLOCKS * 3 * BLOCK_SIZE + 37)
@@ -852,7 +891,7 @@ mod tests {
         let (recycle, returned) = mpsc::sync_channel(BLOCKS);
         thread::scope(|scope| {
             let input = body.as_slice();
-            let reader = scope.spawn(move || send_body(input, &tx, returned));
+            let reader = scope.spawn(move || send_body(input, &tx, returned, Event::Bytes));
             let mut addresses = HashSet::new();
             let mut pos = 0;
             for packet in rx {
@@ -876,7 +915,7 @@ mod tests {
         let (recycle, returned) = mpsc::sync_channel(BLOCKS);
         let (done, result) = mpsc::channel();
         let reader = thread::spawn(move || {
-            let _ = done.send(send_body(std::io::repeat(1), &tx, returned));
+            let _ = done.send(send_body(std::io::repeat(1), &tx, returned, Event::Bytes));
         });
         for _ in 0..BLOCKS {
             assert!(matches!(rx.recv_timeout(WAIT), Ok(Ok(Event::Bytes(..)))));
@@ -993,6 +1032,18 @@ mod tests {
         fs::create_dir(&sub).unwrap();
         fs::write(sub.join(DATA), b"abcdef").unwrap();
         rec.write(&sub).unwrap();
+    }
+    #[test]
+    fn reveal_only_resolves_complete_files_in_the_active_scope() {
+        let root = Folder::new();
+        save(&root.0, 7);
+        let path = dir_for(&root.0, "7").unwrap().join(DATA);
+        assert_eq!(download_path(&root.0, "7").unwrap(), path);
+        for id in ["../7", "7/../../8", "8", "7,"] {
+            assert!(download_path(&root.0, id).is_err());
+        }
+        fs::write(&path, b"incomplete").unwrap();
+        assert!(download_path(&root.0, "7").is_err());
     }
     #[test]
     fn offline_authorization_requires_the_same_device_and_a_sealed_marker() {

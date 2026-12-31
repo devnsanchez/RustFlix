@@ -584,10 +584,10 @@ impl Server {
         }
         read_json(req)
     }
-    fn public_picture(&self, path: &str) -> Option<RequestBuilder> {
+    fn public_picture(&self, path: &str, width: u32) -> Option<RequestBuilder> {
         // Use the plain, redirect-disabled client. Attaching server or Home
         // credentials to the CDN request would disclose the user's session.
-        let url = crate::art::public_poster(path)?;
+        let url = crate::art::public_poster(path, width)?;
         Some(self.http.get(url).timeout(Duration::from_secs(8)))
     }
     pub fn picture(
@@ -595,7 +595,7 @@ impl Server {
         path: &str,
         (w, h): (u32, u32),
     ) -> Result<(&'static str, Vec<u8>), String> {
-        if let Some(req) = self.public_picture(path) {
+        if let Some(req) = self.public_picture(path, w) {
             return Self::read_picture(checked(req.send())?);
         }
         let photo = crate::library::valid_part_path(path)
@@ -675,12 +675,31 @@ mod tests {
             "https://metadata-static.plex.tv/a/gracenote/abc123.jpg",
             "https://images.justwatch.com/poster/285620700/s332/emily-in-paris.jpg",
         ] {
-            let request = server.public_picture(url).unwrap().build().unwrap();
+            let request = server.public_picture(url, 3840).unwrap().build().unwrap();
             assert_eq!(request.url().as_str(), url);
             assert!(request.headers().is_empty());
             assert_eq!(request.timeout(), Some(&Duration::from_secs(8)));
         }
-        assert!(server.public_picture("/library/metadata/1/thumb").is_none());
+        assert!(
+            server
+                .public_picture("/library/metadata/1/thumb", 3840)
+                .is_none()
+        );
+        let source = "https://image.tmdb.org/t/p/w500/title.jpg";
+        for (width, rendition) in [
+            (300, "w500"),
+            (640, "w780"),
+            (1280, "w1280"),
+            (3840, "original"),
+        ] {
+            let request = server
+                .public_picture(source, width)
+                .unwrap()
+                .build()
+                .unwrap();
+            assert_eq!(request.url().path(), format!("/t/p/{rendition}/title.jpg"));
+            assert!(request.headers().is_empty());
+        }
     }
 
     #[test]

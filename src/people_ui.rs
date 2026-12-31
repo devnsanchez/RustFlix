@@ -388,18 +388,14 @@ impl Luma {
     pub(super) fn series_ui(&mut self, ui: &mut Ui, data: &Arc<Value>) {
         let series = &data["series"];
         let w = ui.available_width();
-        let (banner, _) = ui.allocate_exact_size(vec2(w, 198.), Sense::hover());
-        let x = banner.left() + EDGE;
-        let y = banner.top();
+        let h = if w < 850. { 208. } else { 270. };
+        let (banner, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
         let mut jump = false;
         if ui.is_rect_visible(banner) {
-            if let Some(tex) = self
-                .art
-                .get(self.server.as_ref(), value(series, "art"), true)
-            {
-                paint_texture(ui, banner, &tex, 0);
-                fade(ui, banner);
-            }
+            let text = self.detail_art(ui, banner, series, 0.).text;
+            let x = text.left();
+            let y = banner.center().y - 99.;
+            let tw = text.width();
             let mut tags = vec!["SÉRIE".to_owned()];
             if num(series, "year") > 0 {
                 tags.push(num(series, "year").to_string());
@@ -409,7 +405,7 @@ impl Luma {
             }
             clipped(
                 ui,
-                area(x, y + 13., w - EDGE * 2., 22.),
+                area(x, y + 13., tw, 22.),
                 &tags.join("   ·   "),
                 14.,
                 true,
@@ -418,7 +414,7 @@ impl Luma {
             );
             clipped(
                 ui,
-                area(x, y + 36., w - EDGE * 2., 48.),
+                area(x, y + 36., tw, 48.),
                 value(series, "title"),
                 33.,
                 true,
@@ -427,7 +423,7 @@ impl Luma {
             );
             clipped(
                 ui,
-                area(x, y + 84., (w - EDGE * 2.).min(760.), 48.),
+                area(x, y + 84., tw.min(760.), 48.),
                 value(series, "summary"),
                 16.,
                 false,
@@ -442,7 +438,7 @@ impl Luma {
                 PERSON,
                 true,
             );
-            self.watchlist_button(ui, area(x + 234., y + 143., 232., 40.));
+            self.watchlist_button(ui, area(x + 234., y + 143., (tw - 234.).min(232.), 40.));
         }
         let (r, _) = ui.allocate_exact_size(vec2(w, 55.), Sense::hover());
         label(

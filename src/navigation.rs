@@ -289,58 +289,6 @@ impl Luma {
         }
     }
 
-    fn back_target(&self) -> Option<&str> {
-        if self.extra.confirm.is_some() {
-            return Some("Annuler");
-        }
-        if self.screen == Screen::Settings
-            || (self.discover_detail.is_some() && self.view.mode != "plex-title")
-        {
-            return Some(&self.view.title);
-        }
-        if let Some(view) = self.history.last() {
-            return Some(&view.title);
-        }
-        if self.extra.local {
-            (self.view.mode != "offline").then_some("Téléchargements")
-        } else {
-            (self.view.mode != "home").then_some("Accueil")
-        }
-    }
-
-    fn back_button(&mut self, ui: &mut Ui, rect: Rect) {
-        let show_label = rect.width() > 40.;
-        let Some(target) = self.back_target() else {
-            // The root has no previous page. Keep the toolbar in place without
-            // adding a nonfunctional button to keyboard navigation.
-            if show_label {
-                label(
-                    ui,
-                    rect.left_center() + vec2(36., 0.),
-                    "Retour",
-                    14.,
-                    true,
-                    BORDER,
-                );
-            }
-            icon(ui, rect.left_center() + vec2(18., 0.), BACK, 17., BORDER);
-            return;
-        };
-        let clicked = if show_label {
-            button_response(ui, rect, "Retour", "Retour", BACK, false)
-                .on_hover_ui(|ui| {
-                    ui.set_max_width(320.);
-                    ui.label(format!("Retour · {target}"));
-                })
-                .clicked()
-        } else {
-            tool_with_id(ui, rect, &format!("Retour · {target}"), BACK, "Retour")
-        };
-        if clicked {
-            self.back();
-        }
-    }
-
     pub(super) fn top(&mut self, ui: &mut Ui, r: Rect) {
         ui.painter().rect_filled(r, 0, BAR);
         ui.painter()
@@ -361,19 +309,7 @@ impl Luma {
             logo(ui, pos2(x, y + 20.), 18.);
             x += 136.;
         }
-        let back_width = if r.width() >= 1280.
-            || (r.width() >= 820. && (r.height() > 72. || self.extra.local))
-        {
-            94.
-        } else {
-            36.
-        };
-        self.back_button(ui, area(x, y, back_width, 40.));
-        x += back_width + 3.;
-        if tool(ui, area(x, y, 36., 40.), "Actualiser", REFRESH) {
-            self.refresh();
-        }
-        x += 39.;
+        x += 8.;
         let right = r.right() - margin;
         let settings = area(right - 36., y, 36., 40.);
         if self.screen == Screen::Settings {
@@ -387,6 +323,9 @@ impl Luma {
             };
         }
         if self.extra.local {
+            if tool(ui, area(right - 306., y, 36., 40.), "Actualiser", REFRESH) {
+                self.refresh();
+            }
             label(ui, pos2(x + 10., y + 20.), "Hors connexion", 17., true, FG);
             if button(
                 ui,
@@ -467,9 +406,13 @@ impl Luma {
                 self.error = self.download_problem().into();
             }
         }
-        let mut end = right - 122.;
+        let refresh = downloads.translate(vec2(-38., 0.));
+        if tool(ui, refresh, "Actualiser", REFRESH) {
+            self.refresh();
+        }
+        let mut end = refresh.left() - 10.;
         if self.screen == Screen::Library && self.view.mode == "home" {
-            if tool(ui, area(right - 150., y, 36., 40.), "Mode grille", GRID) {
+            if tool(ui, refresh.translate(vec2(-38., 0.)), "Mode grille", GRID) {
                 self.grid_editor = Some(GridEditor::new(self.home_grid));
             }
             end -= 38.;
@@ -501,24 +444,21 @@ mod tests {
     }
 
     #[test]
-    fn back_target_follows_history_settings_and_offline_root() {
+    fn history_settings_and_offline_root_remain_navigable() {
         with_app(|_, app| {
-            assert_eq!(app.back_target(), None);
+            app.screen = Screen::Library;
             app.view = View::new("section", "Séries");
-            assert_eq!(app.back_target(), Some("Accueil"));
             app.open(View::new("children", "Les îles"), true);
-            assert_eq!(app.back_target(), Some("Séries"));
             app.screen = Screen::Settings;
-            assert_eq!(app.back_target(), Some("Les îles"));
             app.back();
-            assert_eq!(app.back_target(), Some("Séries"));
+            assert!(app.screen == Screen::Library);
+            assert_eq!(app.view.title, "Les îles");
             app.back();
             assert_eq!(app.view.title, "Séries");
             app.extra.local = true;
             app.view = View::new("file", "Le phare");
-            assert_eq!(app.back_target(), Some("Téléchargements"));
-            app.view = View::new("offline", "Téléchargements");
-            assert_eq!(app.back_target(), None);
+            app.back();
+            assert_eq!(app.view.mode, "offline");
         });
     }
 
@@ -565,6 +505,11 @@ mod tests {
                             let rect = |id| ctx.read_response(id).unwrap().rect;
                             let query = rect(ui.make_persistent_id(("rustflix-query", app.serial)));
                             assert!(query.width() >= 76., "{width} {restricted} {query:?}");
+                            assert!(ctx.read_response(ui.make_persistent_id("Retour")).is_none());
+                            let refresh = rect(ui.make_persistent_id("Actualiser"));
+                            let downloads = rect(ui.make_persistent_id("Téléchargements"));
+                            assert_eq!(refresh.right() + 2., downloads.left());
+                            assert_eq!(refresh.center().y, downloads.center().y);
                             let mut controls =
                                 vec![query, rect(ui.make_persistent_id(("navigation", "browse")))];
                             for name in [
@@ -572,6 +517,7 @@ mod tests {
                                 "Effacer la recherche",
                                 "Rechercher",
                                 "Mode grille",
+                                "Actualiser",
                                 "Téléchargements",
                                 "Changer de profil",
                                 "Réglages",
