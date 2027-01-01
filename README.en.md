@@ -8,11 +8,23 @@ RustFlix is an independent Plex client for Windows x64. Browse a server you can 
 >
 > The installer described in the French guide is unsigned. Check the release notes and SHA-256 checksum before running it. A matching checksum alone does not establish publisher identity. If Windows warns you, stop and keep protection enabled.
 
-![Fictional series Rivages with the second episode ready to resume at 15 minutes and 41 seconds.](docs/apercus/saison.png)
+![Fictional series Rivages with the second episode ready to resume at 15 minutes and 41 seconds.](docs/apercus/accueil.png)
+
+## New in 1.5.0
+
+Update RustApps to 1.2.33 or later before installing RustFlix. Use the arrows on the home page to choose what to resume. The play button below a thumbnail resumes the title directly. The image opens its details.
+
+**Parcourir** brings together your libraries, viewing history, playlists and live TV. Choose the profile icon to switch profiles or servers.
+
+![Browse menu with libraries and shortcuts on a fictional server](docs/apercus/parcourir.png)
+
+**Réglages** has seven sections, including playback, audio and subtitles, and keyboard shortcuts. The player marks the active track and shows the remaining time at different playback speeds when the duration is known.
+
+![Audio track selection and delay controls rendered off screen with fictional data](docs/apercus/audio.png)
 
 ## New in 1.4.0
 
-Update RustApps to 1.2.29 or later before installing RustFlix. Movie and series pages keep the whole poster in view and request a backdrop sized for your display. The page has a single Back button. Refresh sits next to Downloads at the top right.
+Movie and series pages keep the whole poster in view and request a backdrop sized for your display. The page has a single Back button. Refresh sits next to Downloads at the top right.
 
 Use **Ouvrir le dossier** on a completed download to select the file in Windows Explorer. Encrypted copies still require the authorized profile in RustFlix. Downloads of 16 MiB or more can use two connections when the server confirms both ranges belong to the same file revision.
 

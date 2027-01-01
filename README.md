@@ -8,26 +8,35 @@ RustFlix est un **client Plex indépendant pour Windows x64**. Parcourez les fil
 
 [Démarrer](#démarrer) · [Recommandations](#recommandations) · [Regarder une série](#regarder-une-série) · [Commandes du lecteur](#commandes-du-lecteur) · [Mode hors ligne](#hors-ligne-et-compte)
 
-![Saison 2 de Rivages dans RustFlix, avec la reprise du deuxième épisode à 15 min 41 s](docs/apercus/saison.png)
+![Accueil de RustFlix avec la série fictive Rivages, à reprendre à 15 min 41 s](docs/apercus/accueil.png)
 
-*Dans la série fictive **Rivages**, le premier épisode est terminé. **Reprendre l’épisode 2** relance la lecture à 15 min 41 s. Le bouton à droite de la liste permet de télécharger la saison.*
-
-<details>
-<summary>Voir la saison dans une fenêtre étroite</summary>
-
-![Fiche de saison en fenêtre étroite avec recherche sur une deuxième ligne](docs/apercus/saison-compacte.png)
-
-</details>
+*Dans cet exemple, il reste 30 minutes à voir. **Reprendre à 15:41** relance l’épisode, **Détails** ouvre sa fiche et **Voir la saison** montre les autres épisodes.*
 
 Pour lire vos médias, connectez votre compte Plex et sélectionnez un serveur auquel vous avez accès. **Mon serveur** limite la recherche à vos bibliothèques. **Tout Plex** permet aussi de trouver des titres à ajouter à la Watchlist, même si votre serveur ne les propose pas.
 
-> **[Version stable 1.4.0 pour Windows x64](https://github.com/devnsanchez/RustFlix/releases/tag/windows-e0cb99835447a544985200336a199453f198c3c9)** · Installateur non signé. Mettez d’abord [RustApps](https://github.com/devnsanchez/RustApps/releases/latest) à jour. Utilisez RustApps 1.2.29 ou une version ultérieure pour que le nouvel installateur soit reconnu. Pour une installation manuelle, vérifiez le SHA-256 indiqué sur la page de téléchargement. En cas d’alerte, arrêtez l’installation et gardez les protections Windows actives.
+> **[Version stable 1.5.0 pour Windows x64](https://github.com/devnsanchez/RustFlix/releases/tag/windows-cf66094c71eba7bfc8199d7780ef84e7dd1cb984)** · Installateur non signé. Mettez d’abord [RustApps](https://github.com/devnsanchez/RustApps/releases/latest) à jour. Utilisez RustApps 1.2.33 ou une version ultérieure pour que le nouvel installateur soit reconnu. Pour une installation manuelle, vérifiez le SHA-256 indiqué sur la page de téléchargement. En cas d’alerte, arrêtez l’installation et gardez les protections Windows actives.
 >
-> Les [essais sur Windows Server 2025 x64](https://github.com/devnsanchez/RustFlix/actions/runs/52974607560) ont validé l’installation neuve et la mise à niveau depuis la 1.3.1 avec conservation d’un profil fictif. Les [mesures de mise en mémoire tampon](qa/LECTURE-1.3.1.md) utilisent un flux synthétique avec des interruptions contrôlées. La reprise sur serveur distant et le décodage matériel restent à vérifier. [Sécurité](SECURITY.md) · [Données personnelles](PRIVACY.md)
+> Les [essais sur Windows Server 2025 x64](https://github.com/devnsanchez/RustFlix/actions/runs/53140299656) ont validé l’installation neuve et la mise à niveau depuis la 1.4.0 avec conservation d’un profil fictif. Les [mesures de mise en mémoire tampon](qa/LECTURE-1.3.1.md) utilisent un flux synthétique avec des interruptions contrôlées. La reprise sur serveur distant et le décodage matériel restent à vérifier. [Sécurité](SECURITY.md) · [Données personnelles](PRIVACY.md)
 
 L’application utilise Rust, egui, OpenGL et libmpv. Elle communique directement avec Plex et le serveur, sans navigateur intégré. Le serveur peut être distant et le moteur de lecture est inclus.
 
-La barre de titre, le catalogue et les commandes de lecture reprennent le fond graphite et les commandes bleu clair de la suite. Le logo garde son rouge.
+### Nouveautés de la version 1.5.0
+
+Pour **reprendre un épisode**, utilisez les flèches du grand bandeau pour choisir le titre, puis sélectionnez **Reprendre**. La barre de progression indique le temps restant. Dans **Continuer à regarder**, le bouton ▶ sous une vignette lance la lecture. La vignette ouvre la fiche.
+
+**Parcourir** rassemble les bibliothèques, les reprises, l’historique, les listes de lecture et la TV. Les propriétaires peuvent aussi ouvrir l’activité du serveur. Le menu du profil affiche le serveur actif et permet de changer de profil ou de serveur.
+
+![Menu Parcourir avec bibliothèques et accès rapides sur un serveur fictif](docs/apercus/parcourir.png)
+
+Les **Réglages** se répartissent en sept rubriques. Pour retrouver les commandes du lecteur, ouvrez **Raccourcis**. **Retour** ramène à la page d’origine. La déconnexion se trouve dans **Compte et serveur**.
+
+![Rubriques des réglages et options de lecture](docs/apercus/reglages.png)
+
+**Pendant la lecture**, une coche indique la piste active. Les flèches permettent de parcourir les pistes, **Entrée** valide et **Échap** ferme le menu. Le menu de vitesse indique le temps de lecture restant à chaque vitesse lorsque la durée est connue.
+
+![Pistes audio, audiodescription et réglage du décalage sur une vidéo fictive](docs/apercus/audio.png)
+
+Les aperçus ont été rendus hors écran avec des données fictives.
 
 ### Nouveautés de la version 1.4.0
 
@@ -71,7 +80,7 @@ Installez le [MSI Windows x64](https://github.com/devnsanchez/RustFlix/releases/
 
 RustFlix succède à Luma Plex. Depuis la version 0.5.1, le MSI installe `%LOCALAPPDATA%\Programs\RustFlix\RustFlix.exe` et recrée le raccourci du menu Démarrer. Lors de la mise à niveau, il reprend le démarrage Windows si la commande enregistrée correspond exactement à l’ancienne installation de `Luma Plex\Luma.exe`. Une commande personnalisée reste intacte. Pensez à repointer vos raccourcis personnels vers le nouveau fichier.
 
-Les profils, réglages et téléchargements conservent leurs emplacements. L’identifiant RustPilot reste `luma`. Le MSI de la version 1.4.0 est `RustPilot-luma-1.4.0-windows-x64.msi`.
+Les profils, réglages et téléchargements conservent leurs emplacements. L’identifiant RustPilot reste `luma`. Le MSI de la version 1.5.0 est `RustPilot-luma-1.5.0-windows-x64.msi`.
 
 1. Si nécessaire, cliquer sur **Associer mon compte** puis scanner le QR code ou saisir le code sur [plex.tv/link](https://plex.tv/link) depuis un téléphone. La page d’autorisation de Plex est la seule étape qui requiert un navigateur sur l’un des appareils.
 2. Choisir le profil Plex Home. Pour ouvrir directement un profil protégé aux prochains démarrages, saisir son PIN, cocher **Mémoriser mon choix** et valider. Toute personne utilisant cette session Windows pourra alors ouvrir ce profil sans PIN.
@@ -79,11 +88,11 @@ Les profils, réglages et téléchargements conservent leurs emplacements. L’i
 
 ### Naviguer dans la barre du haut
 
-- **Accueil** regroupe les reprises et les ajouts récents. L’icône **Mode grille** à droite permet d’organiser les rangées.
-- **Films** et **Séries** apparaissent si la fenêtre est assez large et si le serveur propose une seule bibliothèque du type concerné.
+- **Accueil** regroupe les reprises et les ajouts récents. L’icône **Personnaliser l’accueil** à droite permet d’organiser les rangées.
+- **Films** et **Séries** restent visibles dès 820 px de largeur si le serveur propose une seule bibliothèque du type concerné.
 - **Recommandations** (ou **Idées** en très petite largeur) affiche les sorties récentes et les classements en France à partir de la version 1.1.0.
 - **Watchlist** ouvre les films et séries enregistrés sur le profil Plex actif.
-- **Parcourir** donne accès à toutes les bibliothèques, à **Historique**, aux **Listes de lecture** et à la **TV en direct**. Choisir le nom du serveur en haut du menu pour en changer.
+- **Parcourir** donne accès à toutes les bibliothèques, à **Historique**, aux **Listes de lecture** et à la **TV en direct**. Le bas du menu affiche le serveur actif et le bouton **Changer de serveur**.
 - À droite, les icônes donnent accès à l’actualisation, aux téléchargements, au changement de profil et aux réglages.
 
 ### Ouvrir directement l’accueil
@@ -105,7 +114,7 @@ Ouvrir **Réglages → Windows** dans la bibliothèque ou **Réglages Windows** 
 
 Au démarrage normal puis toutes les six heures, RustFlix demande à RustPilot de vérifier en arrière-plan la dernière version Windows stable sur GitHub. Seule une version plus récente déclenche une notification. Un clic lance le téléchargement et la vérification du paquet. Une fois la mise à jour acceptée, RustPilot demande une fermeture normale et relance RustFlix après vérification de l’installation. Une lecture ou un transfert en cours peut différer cette opération. Le moteur et les téléchargements restent en place. Le mode hors ligne ne lance pas cette vérification.
 
-Pour lancer la vérification manuellement, choisir **Réglages → Mettre à jour** ou passer par RustApps. RustFlix utilise en priorité l’assistant livré avec RustApps, puis la CLI RustPilot du compte. Sans assistant, un lien ouvre la dernière version publique.
+Pour lancer la vérification manuellement, choisir **Réglages → Mises à jour → Mettre à jour** ou passer par RustApps. RustFlix utilise en priorité l’assistant livré avec RustApps, puis la CLI RustPilot du compte. Sans assistant, un lien ouvre la dernière version publique.
 
 ## Recommandations
 
@@ -140,7 +149,7 @@ Ouvrir **Watchlist** dans la barre du haut pour retrouver les ajouts les plus r�
 
 Par défaut, **Reprendre la lecture** et **Continuer à regarder** apparaissent en haut, avant les films et séries ajoutés récemment. Si Plex ne propose aucune reprise, l’accueil commence par les nouveautés disponibles.
 
-1. Dans **Accueil**, choisir l’icône **Mode grille** à droite de la recherche. Faire glisser un bloc ou cliquer sur un bloc puis sur sa destination. Sur une case occupée, les deux blocs échangent leurs places.
+1. Dans **Accueil**, choisir l’icône **Personnaliser l’accueil** près du bouton **Actualiser**. Faire glisser un bloc ou cliquer sur un bloc puis sur sa destination. Sur une case occupée, les deux blocs échangent leurs places.
 2. Pour mettre les films et les séries côte à côte, choisir **Réduire** sur les films et déplacer les séries dans la case libre. **Élargir** rend toute la ligne à un bloc seul.
 3. Choisir **Enregistrer** pour appliquer la grille, ou **Annuler** pour conserver la disposition précédente. **Réinitialiser** puis **Enregistrer** rétablit l’ordre par défaut.
 
@@ -154,6 +163,17 @@ L’aperçu conserve jusqu’à huit séries. Il examine au maximum deux lots de
 
 ## Regarder une série
 
+![Saison 2 de Rivages dans RustFlix, avec la reprise du deuxième épisode à 15 min 41 s](docs/apercus/saison.png)
+
+*Dans la série fictive **Rivages**, le premier épisode est terminé. **Reprendre l’épisode 2** relance la lecture à 15 min 41 s. Pour regarder les épisodes hors ligne, choisissez **Télécharger la saison** au-dessus de la liste.*
+
+<details>
+<summary>Voir la saison dans une fenêtre étroite</summary>
+
+![Fiche de saison en fenêtre étroite avec recherche sur une deuxième ligne](docs/apercus/saison-compacte.png)
+
+</details>
+
 Depuis l’accueil ou la fiche d’un épisode, **Voir la saison** ouvre tous les épisodes disponibles sur Plex dans une liste déroulante. Les vignettes indiquent les épisodes déjà vus et les lectures en cours. **Autres saisons** revient à la série.
 
 Le bandeau indique le nombre d’épisodes vus et leur proportion dans la saison. **Reprendre l’épisode** donne priorité à une lecture interrompue. Si vous avez terminé certains épisodes et qu’aucune lecture n’est en cours, **Lire l’épisode** propose le premier épisode disponible que Plex indique comme non vu.
@@ -164,7 +184,7 @@ Le bandeau indique le nombre d’épisodes vus et leur proportion dans la saison
 
 ## RustFlix en images
 
-Ces aperçus montrent la navigation de RustFlix avec des profils et des titres fictifs. Sur la fiche d’un épisode, **Voir la saison** ouvre la liste complète. Sélectionnez une image pour l’agrandir.
+Ces aperçus de versions antérieures montrent la navigation avec des profils et des titres fictifs. Sur la fiche d’un épisode, **Voir la saison** ouvre la liste complète. Sélectionnez une image pour l’agrandir.
 
 | Fiche d’un épisode | Saison complète |
 |:---:|:---:|
@@ -187,7 +207,7 @@ Les deux vues suivantes illustrent les commandes d’une version antérieure du 
 - Parcourir les films, séries, saisons, épisodes, artistes, albums, morceaux, photos, collections et listes. Les fiches permettent de noter les titres, de les marquer vus ou non vus et de les ajouter à des listes. Les commandes de création, de renommage, de suppression et de retrait d’un titre agissent sur Plex. Les listes intelligentes ne sont pas modifiables titre par titre.
 - **Tout lire** enchaîne les titres lisibles d’une saison, d’un album, d’une collection ou d’une liste. Les pages suivantes se chargent à la demande. **Lecture aléatoire** mélange les titres en mémoire. Sur une liste paginée, **Mélanger la page** se limite à la page affichée. L’ordre enregistré reste inchangé.
 - En **Qualité d’origine**, choisir la version sur la fiche. Les parties d’un même titre sont lues à la suite et les temps de reprise sont cumulés. La progression en ligne est envoyée au serveur pendant la lecture et à l’arrêt. Les pistes audio et les sous-titres intégrés passent par libmpv. Les sous-titres texte externes SRT, WebVTT, ASS et SSA fournis par le serveur sont chargés à la demande, dans la limite de 4 Mio par fichier. **J** et **Maj + J** changent la sélection. Les menus du lecteur proposent les pistes, chapitres et vitesses de lecture.
-- Dans **Réglages**, activer le saut des introductions pour les épisodes lus en qualité d’origine. L’option est désactivée par défaut. Elle exige un marqueur Plex valide compris dans une partie de durée connue. Un retour arrière manuel permet de revoir l’introduction.
+- Dans **Réglages → Lecture**, activer le saut des introductions pour les épisodes lus en qualité d’origine. L’option est désactivée par défaut. Elle exige un marqueur Plex valide compris dans une partie de durée connue. Un retour arrière manuel permet de revoir l’introduction.
 - Pour réduire le débit, choisir sur la fiche **720p à 2 Mbit/s**, **1080p à 4 Mbit/s** ou **1080p à 8 Mbit/s**. Ces modes demandent une conversion MKV progressive au serveur. Sa configuration et sa capacité de calcul déterminent si la lecture aboutit. Les déplacements hors du tampon sont limités.
 - **Historique** affiche les lectures visibles pour le profil. **Activité** et la demande d’analyse manuelle d’une bibliothèque sont réservées au propriétaire. **TV en direct** propose les chaînes et le guide du jour pour les tuners DVR compatibles. Cette intégration reste expérimentale et n’a pas été vérifiée sur un tuner physique.
 
@@ -195,7 +215,7 @@ Les deux vues suivantes illustrent les commandes d’une version antérieure du 
 
 RustFlix affiche la lecture dans la fenêtre du catalogue au moyen de libmpv. Le bouton **Arrêter** revient à la page précédente. **Précédent** et **Suivant** changent d’épisode ou de titre dans la même file. L’historique de file conserve au maximum 128 titres en mémoire.
 
-**Réglages → Son → Stéréo avec dialogues renforcés** est activé par défaut pour les casques et les enceintes stéréo. RustFlix répartit le canal central des pistes 5.1 ou 7.1 entre les deux côtés, le renforce d’environ 6 dB par rapport au mixage stéréo standard et limite les pics. Les pistes déjà stéréo gardent leur équilibre gauche/droite. Pour utiliser des enceintes multicanales, décocher cette option avant de lancer le film. La fiche du film indique le nombre de canaux annoncé par Plex quand il est disponible. Le menu audio du lecteur affiche la piste source choisie.
+**Réglages → Audio et sous-titres → Stéréo avec dialogues renforcés** est activé par défaut pour les casques et les enceintes stéréo. RustFlix répartit le canal central des pistes 5.1 ou 7.1 entre les deux côtés, le renforce d’environ 6 dB par rapport au mixage stéréo standard et limite les pics. Les pistes déjà stéréo gardent leur équilibre gauche/droite. Pour utiliser des enceintes multicanales, décocher cette option avant de lancer le film. La fiche du film indique le nombre de canaux annoncé par Plex quand il est disponible. Le menu audio du lecteur affiche la piste source choisie.
 
 Déplacer la souris pour afficher les commandes. Un clic sur l’image met en pause ou reprend la lecture et un double-clic bascule le plein écran. Survoler la barre pour voir l’heure du passage et son chapitre, puis cliquer ou faire glisser le curseur. Cliquer sur la durée affiche le temps restant. L’heure de fin tient compte de la vitesse choisie. Pour les médias en plusieurs parties, ces repères concernent la partie en cours.
 
@@ -243,9 +263,9 @@ Pour démarrer sans contacter Plex, utiliser `RustFlix.exe --hors-ligne`. RustFl
 
 Après une interruption, rouvrir la fiche. **Terminer la protection** recommence le chiffrement si la copie était incomplète ou vérifie à nouveau la copie publiée avant de retirer les fichiers en clair restants. Tant que la protection est inachevée, la suppression groupée ignore ce titre. Les fichiers inconnus bloquent l’opération. La suppression des fichiers n’efface pas d’éventuelles sauvegardes externes.
 
-**PC partagé.** Utiliser des comptes Windows distincts. Un autre logiciel travaillant sous le même compte Windows peut aussi utiliser DPAPI. Dans **Réglages → Déconnexion**, consulter le nombre, le volume et les anciennes copies du profil et du serveur ouverts. Choisir de les garder ou de les supprimer explicitement. Les autres profils, serveurs, fichiers inconnus et dossiers illisibles sont conservés. Une déconnexion via RustPilot conserve les fichiers.
+**PC partagé.** Utiliser des comptes Windows distincts. Un autre logiciel travaillant sous le même compte Windows peut aussi utiliser DPAPI. Dans **Réglages → Compte et serveur → Déconnexion**, consulter le nombre, le volume et les anciennes copies du profil et du serveur ouverts. Choisir de les garder ou de les supprimer explicitement. Les autres profils, serveurs, fichiers inconnus et dossiers illisibles sont conservés. Une déconnexion via RustPilot conserve les fichiers.
 
-Le Gestionnaire d’identification Windows conserve l’autorisation du compte et, sur demande, celle du profil. RustFlix ne conserve jamais le PIN. Au démarrage, RustFlix vérifie le compte, le profil et son autorisation auprès de Plex. Si Plex refuse cette autorisation, il faut sélectionner à nouveau le profil et saisir son PIN. **Réglages → Déconnexion** supprime les deux autorisations du PC et les choix de serveur de tous les profils.
+Le Gestionnaire d’identification Windows conserve l’autorisation du compte et, sur demande, celle du profil. RustFlix ne conserve jamais le PIN. Au démarrage, RustFlix vérifie le compte, le profil et son autorisation auprès de Plex. Si Plex refuse cette autorisation, il faut sélectionner à nouveau le profil et saisir son PIN. **Réglages → Compte et serveur → Déconnexion** supprime les deux autorisations du PC et les choix de serveur de tous les profils.
 
 Les préférences et l’identifiant du PC sont dans `%LOCALAPPDATA%\Luma-Plex`. Les jetons serveur ne sont pas enregistrés dans les préférences. RustFlix vérifie l’identité du serveur annoncé par Plex et privilégie un trajet HTTPS local, distant ou via relais. Un relais temporaire sur 127.0.0.1 fournit au lecteur une URL aléatoire sans jeton Plex.
 
