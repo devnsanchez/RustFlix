@@ -68,9 +68,11 @@ Use **Ouvrir le dossier** on a completed download to select the file in Windows 
 
 The 3D logo plays once at startup for 1.5 seconds. Click or press a key to skip it. The animation follows the Windows motion setting.
 
-## Remote playback in 1.3.1
+## Remote playback in 1.7.2
 
-For on-demand playback over a remote Plex connection, RustFlix buffers up to 30 seconds in the background, capped at 128 MiB of compressed packets. Reduced memory mode limits this to 12 seconds and 24 MiB. On a direct stream, the relay can retry the missing bytes once if the server confirms the file is unchanged. For sustained bandwidth issues, choose a lower bitrate on the title page.
+For on-demand playback over a remote Plex connection, RustFlix buffers up to 60 seconds in memory, up from 30 seconds. Playback starts before the buffer is full. High-bitrate videos may reach the existing 128 MiB limit for compressed packets sooner. RustFlix keeps your selected quality. Reduced memory mode limits this to 12 seconds and 24 MiB.
+
+On a direct stream, the relay can retry up to four times per request if the server confirms the file is unchanged. If the server cannot confirm the file revision, the player can wait longer for more data on the same connection. See the [playback measurements](qa/LECTURE-1.7.2.md) in French. For sustained bandwidth issues, choose a lower bitrate on the title page.
 
 ## Navigate the catalog in 1.3.0
 
