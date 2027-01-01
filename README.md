@@ -6,7 +6,7 @@
 
 RustFlix est un **client Plex indépendant pour Windows x64**. Parcourez les films et séries de votre serveur Plex, reprenez un épisode là où vous l’avez arrêté et téléchargez les épisodes disponibles pour les regarder hors ligne.
 
-[Démarrer](#démarrer) · [Recommandations](#recommandations) · [Regarder une série](#regarder-une-série) · [Commandes du lecteur](#commandes-du-lecteur) · [Mode hors ligne](#hors-ligne-et-compte)
+[Démarrer](#démarrer) · [TV en direct](#tv-en-direct-dans-la-version-160) · [Recommandations](#recommandations) · [Regarder une série](#regarder-une-série) · [Commandes du lecteur](#commandes-du-lecteur) · [Mode hors ligne](#hors-ligne-et-compte)
 
 ![Accueil de RustFlix avec la série fictive Rivages, à reprendre à 15 min 41 s](docs/apercus/accueil.png)
 
@@ -14,7 +14,7 @@ RustFlix est un **client Plex indépendant pour Windows x64**. Parcourez les fil
 
 Pour lire vos médias, connectez votre compte Plex et sélectionnez un serveur auquel vous avez accès. **Mon serveur** limite la recherche à vos bibliothèques. **Tout Plex** permet aussi de trouver des titres à ajouter à la Watchlist, même si votre serveur ne les propose pas.
 
-> **[Version stable 1.5.1 pour Windows x64](https://github.com/devnsanchez/RustFlix/releases/tag/windows-f167048e0e72640d79bc8b4166e5569c06cf0322)** · Installateur non signé. Mettez d’abord [RustApps](https://github.com/devnsanchez/RustApps/releases/latest) à jour. Utilisez RustApps 1.2.35 ou une version ultérieure pour que le nouvel installateur soit reconnu. Pour une installation manuelle, vérifiez le SHA-256 indiqué sur la page de téléchargement. En cas d’alerte, arrêtez l’installation et gardez les protections Windows actives.
+> **[Version stable 1.6.0 pour Windows x64](https://github.com/devnsanchez/RustFlix/releases/tag/windows-60ba890de7fd0200bfa654bf03997e65d68a1c78)** · Utilisez le MSI de cette page de téléchargement. L’installateur est non signé et RustApps 1.2.36 ne valide pas son empreinte. Vérifiez le SHA-256 indiqué sur la page avant l’installation. En cas d’alerte, arrêtez l’installation et gardez les protections Windows actives.
 >
 > Les [essais sur Windows Server 2025 x64](https://github.com/devnsanchez/RustFlix/actions/runs/53147561861) ont validé l’installation neuve et la mise à niveau depuis la 1.5.0 avec conservation d’un profil fictif. Les [mesures de mise en mémoire tampon](qa/LECTURE-1.3.1.md) utilisent un flux synthétique avec des interruptions contrôlées. La reprise sur serveur distant et le décodage matériel restent à vérifier. [Sécurité](SECURITY.md) · [Données personnelles](PRIVACY.md)
 
@@ -22,11 +22,13 @@ L’application utilise Rust, egui, OpenGL et libmpv. Elle communique directemen
 
 ### TV en direct dans la version 1.6.0
 
+![Les 37 chaînes gratuites de RustFlix, la recherche par nom, les catégories et le bouton Tuner Plex](docs/apercus/television.png)
+
 Avec un profil Plex non restreint, ouvrez **Parcourir → TV en direct** ou cliquez sur **TV en direct** dans **Mes serveurs**. Retrouvez les mêmes chaînes sur tous vos serveurs, même si aucun tuner n’est configuré. Le catalogue est intégré à RustFlix. Seule la lecture nécessite une connexion au diffuseur.
 
 Recherchez une chaîne par nom ou filtrez par catégorie. Sélectionnez sa carte pour la regarder dans le lecteur habituel. Utilisez les commandes précédente et suivante ou **Ctrl + ←** et **Ctrl + →** pour changer de chaîne dans l’ordre du catalogue. La flèche de retour arrête le direct.
 
-La sélection francophone comprend notamment France 24, BFMTV, TV5MONDE Info, Euronews et des télévisions locales. Elle est limitée aux directs gratuits compatibles avec le lecteur. La disponibilité dépend du diffuseur, du pays et des droits de chaque programme. Les bouquets payants et l’intégralité de la TNT ne sont pas inclus.
+La [sélection de 37 chaînes francophones](docs/apercus/television-sans-serveur.png) comprend notamment France 24, BFMTV, TV5MONDE Info, Euronews et des télévisions locales. La disponibilité dépend du diffuseur, du pays et des droits de chaque programme. La sélection couvre une partie de la TNT et exclut les bouquets payants.
 
 ### Navigation et lecteur dans la version 1.5.1
 
@@ -100,7 +102,7 @@ Installez le [MSI Windows x64](https://github.com/devnsanchez/RustFlix/releases/
 
 RustFlix succède à Luma Plex. Depuis la version 0.5.1, le MSI installe `%LOCALAPPDATA%\Programs\RustFlix\RustFlix.exe` et recrée le raccourci du menu Démarrer. Lors de la mise à niveau, il reprend le démarrage Windows si la commande enregistrée correspond exactement à l’ancienne installation de `Luma Plex\Luma.exe`. Une commande personnalisée reste intacte. Pensez à repointer vos raccourcis personnels vers le nouveau fichier.
 
-Les profils, réglages et téléchargements conservent leurs emplacements. L’identifiant RustPilot reste `luma`. Le MSI de la version 1.5.1 est `RustPilot-luma-1.5.1-windows-x64.msi`.
+Les profils, réglages et téléchargements conservent leurs emplacements. L’identifiant RustPilot reste `luma`. Le MSI de la version 1.6.0 est `RustPilot-luma-1.6.0-windows-x64.msi`.
 
 1. Si nécessaire, cliquer sur **Associer mon compte** puis scanner le QR code ou saisir le code sur [plex.tv/link](https://plex.tv/link) depuis un téléphone. La page d’autorisation de Plex est la seule étape qui requiert un navigateur sur l’un des appareils.
 2. Choisir le profil Plex Home. Pour ouvrir directement un profil protégé aux prochains démarrages, saisir son PIN, cocher **Mémoriser mon choix** et valider. Toute personne utilisant cette session Windows pourra alors ouvrir ce profil sans PIN.

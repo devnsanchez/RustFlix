@@ -6,11 +6,13 @@ RustFlix is an independent Plex client for Windows x64. Browse a server you can 
 
 > **Windows x64** · [Release notes and installers](https://github.com/devnsanchez/RustFlix/releases/latest)
 >
-> The installer described in the French guide is unsigned. Check the release notes and SHA-256 checksum before running it. A matching checksum alone does not establish publisher identity. If Windows warns you, stop and keep protection enabled.
+> Use the Windows MSI on the release page. RustApps 1.2.36 cannot validate the unsigned 1.6.0 installer. Check the release notes and SHA-256 checksum before running it. A matching checksum alone does not establish publisher identity. If Windows warns you, stop and keep protection enabled.
 
 ![Fictional series Rivages with the second episode ready to resume at 15 minutes and 41 seconds.](docs/apercus/accueil.png)
 
 ## Live TV in 1.6.0
+
+![All 37 free channels in RustFlix, including the search field and filters, before a server is selected](docs/apercus/television-sans-serveur.png)
 
 With an unrestricted Plex profile, select **Parcourir → TV en direct** or open **TV en direct** from the server picker. The French-language channel list is built into RustFlix and works across servers without a DVR. Search by name, filter by category and select a channel to play it. Use the previous and next controls or **Ctrl + ←** and **Ctrl + →** to switch channels in catalogue order. Choose **Tuner Plex** for your server's existing DVR and guide.
 
@@ -18,7 +20,7 @@ Free channels stream directly from their providers over the Internet. Availabili
 
 ## New in 1.5.1
 
-Update RustApps to 1.2.35 or later before installing RustFlix. Select the red logo to return home or to your downloads when offline. Use the side buttons on your mouse to go back and forward across pages. During playback they skip back 10 seconds or ahead 30 seconds.
+Select the red logo to return home or to your downloads when offline. Use the side buttons on your mouse to go back and forward across pages. During playback they skip back 10 seconds or ahead 30 seconds.
 
 ![Compact playback controls for a fictional episode of Rivages](docs/apercus/lecteur.png)
 
