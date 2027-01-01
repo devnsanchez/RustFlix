@@ -30,6 +30,16 @@ Recherchez une chaîne par nom ou filtrez par catégorie. Sélectionnez sa carte
 
 La [sélection de 37 chaînes francophones](docs/apercus/television-sans-serveur.png) comprend notamment France 24, BFMTV, TV5MONDE Info, Euronews et des télévisions locales. La disponibilité dépend du diffuseur, du pays et des droits de chaque programme. La sélection couvre une partie de la TNT et exclut les bouquets payants.
 
+#### Liste TNT personnelle dans la 1.6.1 en préparation
+
+Vous pouvez ajouter tout ou partie des **25 numéros nationaux de la TNT gratuite en France métropolitaine**. Les éditions régionales n’ont pas de numéro distinct. Le MSI ne fournit aucune liste TNT. Utilisez uniquement des flux que votre diffuseur vous autorise à lire dans un lecteur tiers.
+
+1. Créez le fichier `%USERPROFILE%\Videos\RustFlix\TNT.m3u` en UTF-8 (512 Kio maximum). Écrivez `#EXTM3U` sur la première ligne.
+2. Pour chaque chaîne, ajoutez une ligne comme `#EXTINF:-1 tvg-chno="1",TF1`, puis l’adresse HTTPS du flux HLS en clair sur la ligne suivante. L’adresse doit se terminer par `.m3u8`, sans paramètres ni identifiants. Seuls les hôtes pris en charge par RustFlix sont acceptés. Le numéro de 1 à 25 détermine le nom affiché.
+3. Rouvrez **TV en direct** après chaque modification ou cliquez sur **Actualiser** si le bouton est visible. Les chaînes reconnues figurent en tête de grille et dans **TNT**. Recherchez un nom ou un numéro, puis sélectionnez la chaîne pour la lire dans le lecteur natif.
+
+Le compteur indique combien de numéros sont configurés sur 25. La réception dépend du diffuseur et se vérifie à la lecture. Sans fichier ou si aucune entrée n’est reconnue, vous retrouvez les 37 chaînes intégrées.
+
 ### Navigation et lecteur dans la version 1.5.1
 
 Cliquez sur le **logo rouge** en haut à gauche pour revenir en haut de l’accueil. Hors connexion, il ouvre les téléchargements. Les **boutons latéraux de la souris** permettent de revenir à la page précédente ou de retrouver la suivante, même si vous avez changé de rubrique.

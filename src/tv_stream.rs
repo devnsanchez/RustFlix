@@ -1,4 +1,4 @@
-//! Live, unencrypted HLS from the built-in catalogue. Only Rust sees the
+//! Live, unencrypted HLS from the catalogue or a personal TNT list. Only Rust sees the
 //! broadcaster's playlist and temporary URLs. mpv receives a single TS stream.
 use crate::{
     relay::{Listener, Signal},
@@ -44,7 +44,7 @@ impl Drop for TvStream {
     }
 }
 
-fn allowed(url: &Url) -> bool {
+pub(crate) fn allowed(url: &Url) -> bool {
     url.scheme() == "https"
         && url.username().is_empty()
         && url.password().is_none()
@@ -53,6 +53,7 @@ fn allowed(url: &Url) -> bool {
         && url.domain().is_some_and(|host| {
             host.ends_with(".vedge.infomaniak.com")
                 || host.ends_with(".bct.nextradiotv.com")
+                || host.ends_with(".eu.cdn-redge.media")
                 || CDN_HOSTS.contains(&host)
                 || CHANNELS.iter().any(|c| {
                     c.url
@@ -85,8 +86,14 @@ impl Live {
 }
 
 enum Playlist {
-    Variant(Url),
+    Master(Vec<Variant>),
     Media(Live),
+}
+
+struct Variant {
+    url: Url,
+    rate: u64,
+    avc: bool,
 }
 
 // Only unquoted numeric attributes are needed. Do not treat AVERAGE-BANDWIDTH
@@ -107,14 +114,14 @@ fn parse(base: &Url, body: &str) -> Option<Playlist> {
         return None;
     }
     let mut variant = None;
-    let mut best = None;
+    let mut variants = Vec::new();
     let mut duration = None;
     let mut sequence = 0u64;
     let mut segments = Vec::new();
     let mut segment = false;
     for line in lines {
         if let Some(attrs) = line.strip_prefix("#EXT-X-STREAM-INF:") {
-            variant = Some(bandwidth(attrs)?);
+            variant = Some((bandwidth(attrs)?, attrs.contains("avc1.")));
         } else if let Some(value) = line.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
             sequence = value.parse().ok()?;
         } else if let Some(value) = line.strip_prefix("#EXT-X-TARGETDURATION:") {
@@ -129,11 +136,9 @@ fn parse(base: &Url, body: &str) -> Option<Playlist> {
         {
             return None;
         } else if !line.starts_with('#') {
-            if let Some(rate) = variant.take() {
-                if let Some(url) = resolve(base, line)
-                    && best.as_ref().is_none_or(|(old, _)| rate > *old)
-                {
-                    best = Some((rate, url));
+            if let Some((rate, avc)) = variant.take() {
+                if let Some(url) = resolve(base, line) {
+                    variants.push(Variant { url, rate, avc });
                 }
             } else if segment && segments.len() < 2048 {
                 segments.push(resolve(base, line)?);
@@ -144,7 +149,8 @@ fn parse(base: &Url, body: &str) -> Option<Playlist> {
         }
     }
     if segments.is_empty() {
-        return Some(Playlist::Variant(best?.1));
+        variants.sort_by_key(|v| std::cmp::Reverse(v.rate));
+        return (!variants.is_empty()).then_some(Playlist::Master(variants));
     }
     sequence.checked_add(segments.len() as u64)?;
     Some(Playlist::Media(Live {
@@ -204,13 +210,41 @@ impl Source {
         None
     }
 
-    fn live(&self, mut url: Url) -> Option<(Url, Live)> {
+    fn playlist(&self, url: &Url) -> Option<Playlist> {
+        let (base, bytes) = self.fetch(url, PLAYLIST_LIMIT)?;
+        parse(&base, std::str::from_utf8(&bytes).ok()?)
+    }
+
+    fn start(&self, url: Url, check_avc: bool) -> Option<(Url, Live, Vec<u8>)> {
+        let mut current = url;
         for _ in 0..3 {
-            let (base, bytes) = self.fetch(&url, PLAYLIST_LIMIT)?;
-            match parse(&base, std::str::from_utf8(&bytes).ok()?)? {
-                Playlist::Variant(next) => url = next,
-                Playlist::Media(live) => return Some((url, live)),
+            let variants = match self.playlist(&current)? {
+                Playlist::Media(live) => {
+                    let index = live.segments.len().saturating_sub(2);
+                    let first = self.retry_segment(&live.segments[index])?;
+                    return Some((current, live, first));
+                }
+                Playlist::Master(variants) => variants,
+            };
+            if !check_avc || variants.len() == 1 {
+                current = variants.into_iter().next()?.url;
+                continue;
             }
+            // Some live AVC renditions omit the parameter sets needed to
+            // start mid-programme. Try lower rates before opening the relay.
+            for v in variants.into_iter().take(5) {
+                let Some(Playlist::Media(live)) = self.playlist(&v.url) else {
+                    continue;
+                };
+                let index = live.segments.len().saturating_sub(2);
+                let Some(first) = self.retry_segment(&live.segments[index]) else {
+                    continue;
+                };
+                if !v.avc || avc_parameters(&first) {
+                    return Some((v.url, live, first));
+                }
+            }
+            return None;
         }
         None
     }
@@ -270,7 +304,7 @@ impl Source {
                 if last_packet.elapsed() > Duration::from_secs(40) {
                     return None;
                 }
-                if let Some((_, refreshed)) = self.live(url.clone()) {
+                if let Some(Playlist::Media(refreshed)) = self.playlist(&url) {
                     live = refreshed;
                     break;
                 }
@@ -281,7 +315,26 @@ impl Source {
 
 fn valid_ts(bytes: &[u8]) -> bool {
     let (packets, tail) = bytes.as_chunks::<188>();
-    packets.len() >= 3 && tail.is_empty() && packets.iter().all(|packet| packet[0] == 0x47)
+    packets.len() >= 3
+        && tail.is_empty()
+        && packets
+            .iter()
+            .all(|packet| packet[0] == 0x47 && packet[3] & 0xc0 == 0)
+}
+
+// Look for Annex B SPS and PPS NAL units. The two reference bits vary by encoder.
+fn avc_parameters(bytes: &[u8]) -> bool {
+    let mut sps = false;
+    for window in bytes.windows(4) {
+        if window[..3] == [0, 0, 1] && window[3] & 0xe0 != 0 && window[3] < 128 {
+            match window[3] & 31 {
+                7 => sps = true,
+                8 if sps => return true,
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 // mpv can stop reading for as long as a live channel is paused. Wait for
@@ -325,8 +378,12 @@ fn connect(mut listener: Listener, host: &str, route: &str) -> Option<TcpStream>
     None
 }
 
-pub fn open(channel: &'static Channel, stop: &AtomicBool) -> Result<TvStream, String> {
+pub fn open(channel: &Channel, stop: &AtomicBool) -> Result<TvStream, String> {
     let failure = || "Direct indisponible. Réessayez ou choisissez une autre chaîne.".to_owned();
+    let address = Url::parse(&channel.url)
+        .ok()
+        .filter(allowed)
+        .ok_or_else(failure)?;
     let (listener, host, signal) = Listener::bind().map_err(|_| failure())?;
     let route = format!("/{}.ts", Uuid::new_v4());
     let relay = TvStream {
@@ -334,13 +391,13 @@ pub fn open(channel: &'static Channel, stop: &AtomicBool) -> Result<TvStream, St
         stop: signal.clone(),
     };
     let (ready, rx) = mpsc::sync_channel(1);
+    let check_avc = channel.group == "TNT";
     thread::Builder::new()
         .name("direct-hls".into())
         .spawn(move || {
             let source = Source::new(signal)?;
-            let (url, live) = source.live(Url::parse(channel.url).ok()?)?;
+            let (url, live, first) = source.start(address, check_avc)?;
             let index = live.segments.len().saturating_sub(2);
-            let first = source.retry_segment(&live.segments[index])?;
             ready.send(()).ok()?;
             let mut socket = connect(listener, &host, &route)?;
             socket.write_all(HEADER).ok()?;
@@ -365,13 +422,17 @@ mod tests {
     use super::*;
 
     fn base() -> Url {
-        Url::parse(CHANNELS[0].url).unwrap()
+        Url::parse(&CHANNELS[0].url).unwrap()
     }
 
     #[test]
     fn redirects_and_media_uris_stay_on_catalogue_https_hosts() {
         for channel in CHANNELS {
-            assert!(allowed(&Url::parse(channel.url).unwrap()), "{}", channel.id);
+            assert!(
+                allowed(&Url::parse(&channel.url).unwrap()),
+                "{}",
+                channel.id
+            );
         }
         for uri in [
             "http://127.0.0.1:32400/library",
@@ -393,10 +454,20 @@ mod tests {
         let text = "\u{feff}#EXTM3U\r\n#EXT-X-STREAM-INF:BANDWIDTH=200\nlow.m3u8\n\
                     #EXT-X-STREAM-INF:CODECS=\"avc1,mp4a\",AVERAGE-BANDWIDTH=100,BANDWIDTH=400\n../hi.m3u8?a=1\n\
                     #EXT-X-STREAM-INF:BANDWIDTH=800\n//invalid.example/other";
-        let Some(Playlist::Variant(url)) = parse(&base(), text) else {
+        let Some(Playlist::Master(variants)) = parse(&base(), text) else {
             panic!()
         };
-        assert_eq!(url, base().join("../hi.m3u8?a=1").unwrap());
+        assert_eq!(variants.len(), 2);
+        assert_eq!(variants[0].url, base().join("../hi.m3u8?a=1").unwrap());
+        assert_eq!(variants[1].url, base().join("low.m3u8").unwrap());
+    }
+
+    #[test]
+    fn startup_needs_both_avc_parameter_sets() {
+        assert!(!avc_parameters(b"\0\0\x01\x67test"));
+        assert!(!avc_parameters(b"\0\0\x01\x07\0\0\x01\x08"));
+        assert!(avc_parameters(b"\0\0\x01\x27test\0\0\0\x01\x28"));
+        assert!(avc_parameters(b"\0\0\x01\x67test\0\0\x01\x68"));
     }
 
     #[test]
@@ -441,6 +512,9 @@ mod tests {
             chunk[0] = 0x47;
         }
         assert!(valid_ts(&packets));
+        packets[3] = 0x80;
+        assert!(!valid_ts(&packets));
+        packets[3] = 0;
         packets[188] = 0;
         assert!(!valid_ts(&packets));
     }

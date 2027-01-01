@@ -1,4 +1,4 @@
-RustFlix 1.6.0   •   Client indépendant pour Plex   •   Windows x64
+RustFlix 1.6.1   •   Client indépendant pour Plex   •   Windows x64
 
 Dans Recommandations, retrouve les sorties récentes, les titres populaires
 et les Top 10 de JustWatch France. Fais défiler la page pour passer d’une
@@ -109,6 +109,26 @@ Accueil et bibliothèques
   la chaîne précédente ou suivante avec Ctrl + ← et Ctrl + →.
 • « Tuner Plex » conserve les chaînes et le guide de ton serveur si un
   tuner y est configuré. Cette fonction reste expérimentale.
+
+Liste TNT personnelle (facultative)
+
+• Tu peux ajouter les numéros 1 à 25 de la TNT nationale gratuite en
+  France métropolitaine. Les éditions régionales n’ont pas de numéro
+  distinct. Le MSI ne fournit pas de liste TNT. Utilise des flux que
+  ton diffuseur autorise à regarder dans un lecteur tiers.
+• Crée le fichier %USERPROFILE%\Videos\RustFlix\TNT.m3u en UTF-8
+  (512 Kio maximum). Écris #EXTM3U sur la première ligne.
+• Pour chaque chaîne, indique le numéro et le nom sur une ligne,
+  par exemple #EXTINF:-1 tvg-chno="1",TF1
+  Sur la ligne suivante, indique l’adresse HTTPS du flux HLS en clair.
+  Elle doit finir par .m3u8, sans paramètres ni identifiants. Seuls les
+  hôtes pris en charge par RustFlix sont acceptés.
+• Après chaque modification, rouvre « TV en direct » ou choisis
+  « Actualiser » si le bouton est visible. Dans « TNT », cherche un nom
+  ou un numéro et sélectionne la chaîne pour lancer le lecteur natif.
+• Le compteur indique les numéros configurés sur 25. La réception dépend
+  du diffuseur. Sans fichier ou sans entrée reconnue, tu retrouves les
+  37 chaînes intégrées.
 
 Lecture
 

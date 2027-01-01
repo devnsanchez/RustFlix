@@ -18,6 +18,16 @@ With an unrestricted Plex profile, select **Parcourir → TV en direct** or open
 
 Free channels stream directly from their providers over the Internet. Availability varies by region and programme. The selection covers part of French television and excludes subscription packages.
 
+### Personal TNT playlist in the upcoming 1.6.1 release
+
+You can add any of the **25 free national channel numbers on mainland France’s TNT service**. Regional editions have no separate slots. The MSI does not include a TNT playlist. Only use streams your provider allows you to watch in a third-party player.
+
+1. Create `%USERPROFILE%\Videos\RustFlix\TNT.m3u` as a UTF-8 file (up to 512 KiB). Put `#EXTM3U` on the first line.
+2. For each channel, add a line such as `#EXTINF:-1 tvg-chno="1",TF1`. On the next line, enter the HTTPS address of the unencrypted HLS stream. It must end in `.m3u8` with no query parameters or credentials. RustFlix accepts only supported hosts. The number from 1 to 25 determines the displayed name.
+3. After editing the file, reopen **TV en direct** or select **Actualiser** if visible. Recognised entries appear first in the grid and under **TNT**. Search by name or number and select a channel to open it in the native player.
+
+The counter shows how many of the 25 slots are configured. Availability depends on the provider and is checked when playback starts. If the file is absent or no entries are recognised, RustFlix shows its 37 built-in channels.
+
 ## New in 1.5.1
 
 Select the red logo to return home or to your downloads when offline. Use the side buttons on your mouse to go back and forward across pages. During playback they skip back 10 seconds or ahead 30 seconds.

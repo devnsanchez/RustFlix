@@ -76,7 +76,7 @@ fn verify_decode(player: &Player) -> Result<String, &'static str> {
 fn probe(
     player: &Player,
     options: &PlaybackOptions,
-    channel: &'static Channel,
+    channel: &Channel,
     first: bool,
 ) -> Result<String, &'static str> {
     let stop = AtomicBool::new(false);
@@ -95,7 +95,7 @@ fn probe(
     Ok(decoded)
 }
 
-fn check_lineup(channels: &'static [Channel]) {
+fn check_lineup(channels: &[Channel]) {
     let options = PlaybackOptions {
         live: true,
         software_decoding: true,
@@ -133,6 +133,7 @@ fn check_lineup(channels: &'static [Channel]) {
         failures.len()
     );
     assert!(failures.is_empty(), "failed channels {failures:?}");
+    assert_eq!(changes, channels.len().saturating_sub(1));
 }
 
 #[test]
@@ -145,4 +146,24 @@ fn two_live_channels_decode_on_one_headless_player() {
 #[ignore = "Network and bundled libmpv required. Tests every channel, null outputs only."]
 fn entire_lineup_decodes_on_one_headless_player() {
     check_lineup(CHANNELS);
+}
+
+#[test]
+#[ignore = "Requires RUSTFLIX_TNT_TEST_M3U and bundled libmpv. Null outputs only."]
+fn all_25_tnt_channels_decode_on_one_headless_player() {
+    let path = std::env::var_os("RUSTFLIX_TNT_TEST_M3U")
+        .filter(|value| !value.is_empty())
+        .expect("RUSTFLIX_TNT_TEST_M3U is required");
+    let channels = crate::tnt::lineup(std::path::Path::new(&path));
+    let tnt = channels.get(..25).expect("25 TNT channels are required");
+    // Validate before making any request. A partial import must not silently
+    // substitute unrelated Internet channels to make the count reach 25.
+    for (i, channel) in tnt.iter().enumerate() {
+        let number = i + 1;
+        assert!(
+            channel.group == "TNT" && channel.id == format!("tnt-{number:02}"),
+            "missing or misplaced TNT channel {number}"
+        );
+    }
+    check_lineup(tnt);
 }

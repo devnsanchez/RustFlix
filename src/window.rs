@@ -113,6 +113,8 @@ pub struct Luma {
     grid_editor: Option<GridEditor>,
     scroll_home_to_top: bool,
     prefs: PathBuf,
+    tv_channels: Arc<[crate::tv_channels::Channel]>,
+    tnt_file: Option<PathBuf>,
     windows: windows_options::Options,
     playing: String,
     can_skip: bool,
@@ -127,6 +129,10 @@ impl Luma {
     ) -> Result<Self, String> {
         let ctx = &cc.egui_ctx;
         let mut state = Self::initial(ctx, dir)?;
+        state.tnt_file = std::env::var_os("USERPROFILE")
+            .map(PathBuf::from)
+            .filter(|root| root.is_absolute())
+            .map(|root| root.join("Videos").join("RustFlix").join("TNT.m3u"));
         state.custom_frame = install_frame(cc);
         state.windows.read_startup();
         if let Some(session) = session {
@@ -206,6 +212,8 @@ impl Luma {
             scroll_home_to_top: false,
             windows: windows_options::Options::load(&dir),
             prefs,
+            tv_channels: crate::tv_channels::CHANNELS.into(),
+            tnt_file: None,
             playing: String::new(),
             can_skip: false,
             closing: None,
@@ -318,14 +326,19 @@ impl Luma {
         self.error.clear();
         self.search.clear();
         self.art.reset(false);
-        let items: Vec<_> = crate::tv_channels::CHANNELS
+        let restricted = self.tv_restricted();
+        self.tv_channels = match self.tnt_file.as_deref() {
+            Some(path) if !restricted => crate::tnt::lineup(path).into(),
+            _ => crate::tv_channels::CHANNELS.into(),
+        };
+        let items: Vec<_> = self.tv_channels
             .iter()
             .enumerate()
-            .filter(|_| !self.tv_restricted())
+            .filter(|_| !restricted)
             .map(|(i, c)| {
                 serde_json::json!({
                     "id": c.id, "title": c.name, "group": c.group,
-                    "number": (i + 1).to_string(), "kind": "channel"
+                    "number": crate::tnt::number(&self.tv_channels, i).to_string(), "kind": "channel"
                 })
             })
             .collect();

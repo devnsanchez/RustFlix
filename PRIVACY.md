@@ -8,6 +8,10 @@ Les autorisations du compte passent par le coffre Windows. Le client contacte Pl
 
 Dans Mes téléchargements, supprimez les copies dont vous n’avez plus besoin. La déconnexion propose de supprimer celles du profil actif. Vérifiez les autres profils séparément.
 
+Dans la version 1.6.1, la liste TNT facultative reste dans votre dossier Windows, sous `%USERPROFILE%\Videos\RustFlix\TNT.m3u`. Les profils Plex non restreints qui partagent ce compte Windows utilisent la même liste. RustFlix lit ce fichier localement à l’ouverture ou à l’actualisation de **TV en direct**, sans l’envoyer à Plex ni tester les adresses. Seule la lecture contacte les hébergeurs du flux choisi.
+
+Gardez ce fichier privé. N’y inscrivez aucun mot de passe, jeton ou autre secret. Utilisez des adresses HTTPS sans paramètres auprès des seuls hôtes pris en charge. Pour revenir aux 37 chaînes intégrées, déplacez ou renommez le fichier, puis rouvrez **TV en direct**.
+
 ## Connexions
 
 Le catalogue des chaînes gratuites de **TV en direct** et sa recherche fonctionnent localement. À la lecture, RustFlix contacte le diffuseur et ses hébergeurs vidéo par HTTPS. Ils voient votre adresse IP et les ressources demandées. Le client ne leur transmet aucun identifiant Plex. Il conserve les segments en mémoire le temps de la lecture et ne signale pas cette progression au serveur Plex. Le bouton **Tuner Plex** utilise quant à lui votre serveur et ses droits d’accès.

@@ -3,7 +3,7 @@
 use super::{Service, Update};
 use crate::{
     player::{Playback, PlaybackOptions},
-    tv_channels::{CHANNELS, Channel},
+    tv_channels::Channel,
     tv_stream,
 };
 use std::{
@@ -20,12 +20,20 @@ struct TvControls {
     previous: Arc<AtomicBool>,
 }
 
+fn channel_index(channels: &[Channel], id: &str) -> Option<usize> {
+    let mut matches = channels.iter().enumerate().filter(|(_, c)| c.id == id);
+    let (index, _) = matches.next()?;
+    (!id.is_empty() && matches.next().is_none()).then_some(index)
+}
+
 impl Service {
-    pub fn tv(&self, channel: &'static Channel, options: PlaybackOptions) -> Result<(), String> {
-        let start = CHANNELS
-            .iter()
-            .position(|c| c.id == channel.id)
-            .ok_or("Chaîne inconnue.")?;
+    pub fn tv(
+        &self,
+        channels: Arc<[Channel]>,
+        id: &str,
+        options: PlaybackOptions,
+    ) -> Result<(), String> {
+        let start = channel_index(&channels, id).ok_or("Chaîne inconnue.")?;
         if self.playing.swap(true, Ordering::AcqRel) {
             return Err("Une lecture est déjà en cours.".into());
         }
@@ -37,7 +45,7 @@ impl Service {
         controls.stop.store(false, Ordering::Release);
         controls.cancelled.store(false, Ordering::Release);
         controls.previous.store(false, Ordering::Release);
-        let can_change = CHANNELS.len() > 1;
+        let can_change = channels.len() > 1;
         self.can_previous.store(can_change, Ordering::Release);
         let can_previous = self.can_previous.clone();
         let playing = self.playing.clone();
@@ -50,7 +58,9 @@ impl Service {
                     // Retain volume, mute and fullscreen between channels. Each
                     // relay lives only for the duration of a single tune.
                     let mut playback = Playback::new(&controls.stop);
-                    controls.run(CHANNELS, start, options, |channel, live| {
+                    // Keep the same channel order for the whole session, even
+                    // if the client reloads its catalogue in the meantime.
+                    controls.run(&channels, start, options, |channel, live| {
                         if sender
                             .send(Ok(Update::Playing(channel.name.into(), can_change)))
                             .is_err()
@@ -79,10 +89,10 @@ impl Service {
 impl TvControls {
     fn run(
         &self,
-        channels: &'static [Channel],
+        channels: &[Channel],
         mut index: usize,
         options: PlaybackOptions,
-        mut watch: impl FnMut(&'static Channel, &PlaybackOptions) -> Result<bool, String>,
+        mut watch: impl FnMut(&Channel, &PlaybackOptions) -> Result<bool, String>,
     ) -> Result<(), String> {
         let mut live = PlaybackOptions {
             live: true,
@@ -131,6 +141,7 @@ impl TvControls {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tv_channels::CHANNELS;
 
     fn controls() -> TvControls {
         TvControls {
@@ -138,6 +149,51 @@ mod tests {
             cancelled: Arc::default(),
             previous: Arc::default(),
         }
+    }
+
+    #[test]
+    fn zapping_uses_the_clients_loaded_lineup_and_wraps_back_to_local_tv() {
+        let local = Channel {
+            id: "tnt-01",
+            name: "TF1",
+            group: "TNT",
+            url: String::new().into(),
+        };
+        let channels: Arc<[Channel]> = [local, CHANNELS[1].clone(), CHANNELS[0].clone()].into();
+        let start = channel_index(&channels, channels[2].id).unwrap();
+        let controls = controls();
+        let mut sequence = Vec::new();
+        controls
+            .run(
+                &channels,
+                start,
+                PlaybackOptions::default(),
+                |station, live| {
+                    sequence.push(station.id);
+                    match sequence.len() {
+                        1 => assert_eq!(live.next_title.as_deref(), Some("TF1")),
+                        2 => {
+                            assert_eq!(live.previous_title.as_deref(), Some(channels[2].name));
+                            assert_eq!(live.next_title.as_deref(), Some(channels[1].name));
+                        }
+                        3 => return Ok(false),
+                        _ => panic!("unexpected fourth tune"),
+                    }
+                    controls.stop.store(true, Ordering::Release);
+                    Ok(false)
+                },
+            )
+            .unwrap();
+        assert_eq!(sequence, [channels[2].id, "tnt-01", channels[1].id]);
+    }
+
+    #[test]
+    fn an_unknown_or_ambiguous_channel_cannot_start_a_session() {
+        let repeated = [CHANNELS[0].clone(), CHANNELS[0].clone()];
+        assert_eq!(channel_index(&[], "tnt-01"), None);
+        assert_eq!(channel_index(CHANNELS, ""), None);
+        assert_eq!(channel_index(CHANNELS, "not-in-the-lineup"), None);
+        assert_eq!(channel_index(&repeated, repeated[0].id), None);
     }
 
     #[test]

@@ -25,6 +25,7 @@ mod server;
 mod session;
 mod stream;
 mod style;
+mod tnt;
 mod transcode;
 mod tv_channels;
 mod tv_stream;

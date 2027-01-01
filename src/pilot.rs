@@ -593,17 +593,22 @@ impl Luma {
         }
         let id = value(a, "id");
         if self.view.mode == "tv" {
-            let channel = crate::tv_channels::CHANNELS
+            let station = match action {
+                "player.live" => rows(&self.data["items"])
+                    .iter()
+                    .find(|item| item["number"] == value(a, "number"))
+                    .map(|item| value(item, "id"))
+                    .ok_or("Chaîne inconnue.")?,
+                "player.play" => id,
+                _ => return Err("Lecture indisponible sur cette page.".into()),
+            };
+            let id = self
+                .tv_channels
                 .iter()
-                .enumerate()
-                .find(|(i, c)| match action {
-                    "player.live" => value(a, "number") == (i + 1).to_string(),
-                    "player.play" => id == c.id,
-                    _ => false,
-                })
-                .map(|(_, c)| c)
+                .find(|c| c.id == station)
+                .map(|c| c.id)
                 .ok_or("Chaîne inconnue.")?;
-            return self.play_tv(channel);
+            return self.play_tv(id);
         }
         match action {
             "player.play" => {
@@ -754,11 +759,7 @@ impl Luma {
                 } else if matches!(self.view.mode, "watchlist" | "discover" | "plex-title") {
                     self.select_watchlist(id)?;
                 } else if self.view.mode == "tv" {
-                    let channel = crate::tv_channels::CHANNELS
-                        .iter()
-                        .find(|c| c.id == id)
-                        .ok_or("Chaîne inconnue.")?;
-                    self.play_tv(channel)?;
+                    self.play_tv(id)?;
                 } else if self.view.mode == "tuners" {
                     self.open(View::new("channels", title(&item)).with_id(id), true);
                 } else if self.view.mode == "offline" {
@@ -1003,6 +1004,39 @@ mod tests {
             app.pilot_request("catalog.back", &json!({}), ctx).unwrap();
             assert!(app.screen == Screen::Servers && app.data.is_null());
             assert_eq!(app.choices.len(), 2);
+        });
+    }
+
+    #[test]
+    fn tnt_refresh_reads_only_local_numbers_and_never_exposes_the_list() {
+        isolated(|app, ctx| {
+            app.screen = Screen::Servers;
+            let path = app.prefs.with_file_name("TNT.m3u");
+            let source = &crate::tv_channels::CHANNELS[0].url;
+            fs::write(
+                &path,
+                format!("#EXTM3U\n#EXTINF:-1 tvg-chno=\"7\",hidden\n{source}\n"),
+            )
+            .unwrap();
+            app.tnt_file = Some(path.clone());
+            app.pilot_request("catalog.open", &json!({"mode":"tv"}), ctx)
+                .unwrap();
+            let page = app.pilot_request("catalog.page", &json!({}), ctx).unwrap();
+            assert_eq!(page["items"][0]["id"], "tnt-07");
+            assert_eq!(page["items"][0]["number"], "7");
+            assert_eq!(page["items"][1]["number"], "26");
+            assert!(!page.to_string().contains("hidden"));
+            assert!(!page.to_string().contains("https://"));
+            assert!(
+                app.pilot_request("player.live", &json!({"number":"1"}), ctx)
+                    .is_err()
+            );
+            fs::remove_file(path).unwrap();
+            app.pilot_request("catalog.refresh", &json!({}), ctx)
+                .unwrap();
+            let page = app.pilot_request("catalog.page", &json!({}), ctx).unwrap();
+            assert_eq!(page["items"][0]["number"], "1");
+            assert_eq!(page["total"], crate::tv_channels::CHANNELS.len());
         });
     }
 
