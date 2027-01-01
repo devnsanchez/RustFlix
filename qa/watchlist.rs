@@ -222,25 +222,26 @@ fn watchlist_actions_fit_the_native_layout_at_minimum_and_normal_width() {
                         return None;
                     };
                     let text = t.galley.text();
-                    if t.pos.y >= app.bar_height(width)
-                        || !matches!(
-                            text,
-                            "Accueil"
-                                | "Recommandations"
-                                | "Watchlist"
-                                | "Parcourir"
-                                | "Tout Plex"
-                                | "RUSTFLIX"
-                                | "Films"
-                                | "Séries"
-                        )
-                    {
+                    if t.pos.y >= app.bar_height(width) {
+                        return None;
+                    }
+                    assert_ne!(text, "RUSTFLIX", "Unexpected wordmark at {width}");
+                    if !matches!(
+                        text,
+                        "Accueil"
+                            | "Recommandations"
+                            | "Watchlist"
+                            | "Parcourir"
+                            | "Tout Plex"
+                            | "Films"
+                            | "Séries"
+                    ) {
                         return None;
                     }
                     Some(Rect::from_min_size(t.pos, t.galley.size()))
                 })
                 .collect::<Vec<_>>();
-            assert_eq!(navbar.len(), 7 + usize::from(width >= 1280.));
+            assert_eq!(navbar.len(), 7, "{mode} {width}");
             for (i, label) in navbar.iter().enumerate() {
                 assert!(
                     label.left() >= 0.

@@ -81,7 +81,7 @@ fn server_summary(ui: &mut Ui, info: &Value) {
 impl Luma {
     fn section_context(&self) -> &View {
         std::iter::once(&self.view)
-            .chain(self.history.iter().rev())
+            .chain(self.trail().iter().rev())
             .find(|v| {
                 !matches!(
                     v.mode,
@@ -260,6 +260,7 @@ impl Luma {
                     self.screen == Screen::Settings,
                 ) {
                     ui.memory_mut(|m| m.close_popup());
+                    self.future.clear();
                     self.screen = Screen::Settings;
                 }
             },
@@ -464,38 +465,61 @@ impl Luma {
         }
     }
 
+    fn logo_home(&mut self) {
+        let home = if self.extra.local {
+            View::new("offline", "Téléchargements")
+        } else {
+            View::new("home", "Accueil")
+        };
+        self.open(home, false);
+        self.scroll_home_to_top = !self.extra.local;
+        self.extra.reveal_download = self.extra.local;
+    }
+
     pub(super) fn top(&mut self, ui: &mut Ui, r: Rect) {
         ui.painter().rect_filled(r, 0, BAR);
         ui.painter()
             .hline(r.x_range(), r.bottom() - 1., Stroke::new(1_f32, LINE));
         let y = r.top() + 16.;
         let recommendations = self.info["profileRestricted"] != true;
-        let compact = r.width() < if recommendations { 1280. } else { 1080. };
         let roomy = r.width() >= 1360.;
         let margin = if roomy { 28. } else { 14. };
-        let mut x = r.left() + margin;
-        if compact {
-            brand_mark(ui, pos2(x + 19., y + 20.), 42.);
-            x += 44.;
-        } else if roomy {
-            logo(ui, pos2(x, y + 20.), 21.);
-            x += 159.;
+        let mark = area(r.left() + margin, y, 44., 40.);
+        let home = hit(ui, mark, "home-logo");
+        let hint = if self.extra.local {
+            "Revenir aux téléchargements"
         } else {
-            logo(ui, pos2(x, y + 20.), 18.);
-            x += 136.;
+            "Revenir à l’accueil"
+        };
+        home.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), hint));
+        if home.hovered() || home.has_focus() {
+            ui.painter().rect_filled(mark, 8, HOVER);
         }
-        x += 8.;
+        brand_mark(
+            ui,
+            mark.center(),
+            if home.is_pointer_button_down_on() {
+                34.
+            } else {
+                38.
+            },
+        );
+        if home.on_hover_text(hint).clicked() {
+            self.logo_home();
+        }
+        let mut x = mark.right() + 8.;
         let right = r.right() - margin;
         let settings = area(right - 36., y, 36., 40.);
         if self.screen == Screen::Settings {
             selection(ui, settings, true);
         }
         if tool(ui, settings, "Réglages", GEAR) {
-            self.screen = if self.screen == Screen::Settings {
-                Screen::Library
+            if self.screen == Screen::Settings {
+                self.back();
             } else {
-                Screen::Settings
-            };
+                self.future.clear();
+                self.screen = Screen::Settings;
+            }
         }
         if self.extra.local {
             if tool(ui, area(right - 306., y, 36., 40.), "Actualiser", REFRESH) {
@@ -648,6 +672,142 @@ mod tests {
     }
 
     #[test]
+    fn side_buttons_cross_sections_without_mixing_their_breadcrumbs() {
+        with_app(|ctx, app| {
+            app.starting = false;
+            let mut section = View::new("section", "Séries").with_id("2");
+            section.term = "unwatched".into();
+            section.start = 48;
+            app.open(section.clone(), false);
+            assert!(app.trail().is_empty());
+            app.open(View::new("children", "Les îles").with_id("42"), true);
+            app.logo_home();
+            assert!(app.trail().is_empty());
+
+            app.history_button(ctx, PointerButton::Extra1);
+            assert_eq!(app.view.id, "42");
+            assert_eq!(app.trail(), std::slice::from_ref(&section));
+            app.history_button(ctx, PointerButton::Extra1);
+            assert_eq!(app.view, section);
+            assert!(app.trail().is_empty());
+            app.history_button(ctx, PointerButton::Extra2);
+            assert_eq!(app.view.id, "42");
+            app.history_button(ctx, PointerButton::Extra2);
+            assert_eq!(app.view.mode, "home");
+            assert!(app.trail().is_empty());
+
+            app.back();
+            app.open(View::new("season", "Saison 1"), true);
+            app.history_button(ctx, PointerButton::Extra2);
+            assert_eq!(app.view.mode, "season");
+            assert!(app.future.is_empty());
+        });
+    }
+
+    #[test]
+    fn side_buttons_leave_playback_alone_and_respect_overlays() {
+        with_app(|ctx, app| {
+            app.starting = false;
+            app.open(View::new("section", "Films"), false);
+            app.playing = "Les pins".into();
+            app.history_button(ctx, PointerButton::Extra1);
+            app.playing.clear();
+            app.busy = true;
+            app.history_button(ctx, PointerButton::Extra1);
+            app.busy = false;
+            app.extra.photo = Some("8".into());
+            app.history_button(ctx, PointerButton::Extra1);
+            assert!(app.extra.photo.is_none());
+            assert!(app.future.is_empty());
+            assert_eq!(app.view.mode, "section");
+            app.screen = Screen::Settings;
+            app.history_button(ctx, PointerButton::Extra1);
+            assert!(app.screen == Screen::Library);
+            app.history_button(ctx, PointerButton::Extra2);
+            assert!(app.screen == Screen::Settings);
+            assert_eq!(app.view.mode, "section");
+        });
+    }
+
+    #[test]
+    fn forward_restores_an_inline_title_and_its_latest_watchlist_state() {
+        with_app(|ctx, app| {
+            app.starting = false;
+            app.view = View::new("discover", "Les pins");
+            let film = json!({"id":"film", "title":"Les pins", "people":[]});
+            app.data = Arc::new(json!({"items":[film]}));
+            app.show_discover_item(&film);
+            app.back();
+            app.watchlist_changed(app.serial, "film".into(), true);
+            let page = app.data.clone();
+            app.history_button(ctx, PointerButton::Extra2);
+            assert_eq!(app.discover_detail.as_deref(), Some("film"));
+            assert!(Arc::ptr_eq(&page, &app.data));
+            assert_eq!(app.data["items"][0]["inWatchlist"], true);
+            app.back();
+            app.show_discover_item(&film);
+            assert!(app.future.is_empty());
+        });
+    }
+
+    #[test]
+    fn offline_navigation_supersedes_stale_loads_and_resets_on_session_change() {
+        with_app(|ctx, app| {
+            app.starting = false;
+            app.extra.local = true;
+            app.extra.root = Some(app.prefs.parent().unwrap().to_path_buf());
+            app.reset_catalog(View::new("offline", "Téléchargements"));
+            app.open(View::new("file", "Les pins").with_id("8"), true);
+            let serial = app.serial;
+            app.history_button(ctx, PointerButton::Extra1);
+            assert_eq!(app.view.mode, "offline");
+            assert_eq!(app.serial, serial + 1);
+            app.history_button(ctx, PointerButton::Extra2);
+            assert_eq!(app.view.id, "8");
+            assert_eq!(app.serial, serial + 2);
+            app.back();
+            app.reset_catalog(View::new("offline", "Téléchargements"));
+            app.history_button(ctx, PointerButton::Extra2);
+            assert_eq!(app.view.mode, "offline");
+            assert!(app.history.is_empty() && app.future.is_empty());
+            let deadline = Instant::now() + Duration::from_secs(8);
+            while app.loading {
+                assert!(Instant::now() < deadline);
+                app.messages(ctx);
+                std::thread::sleep(Duration::from_millis(3));
+            }
+            assert!(app.error.is_empty(), "{}", app.error);
+            assert_eq!(app.data["total"], 0);
+        });
+    }
+
+    #[test]
+    fn older_sections_expire_without_shifting_the_current_trail() {
+        with_app(|ctx, app| {
+            app.starting = false;
+            for n in 0..40 {
+                app.open(View::new("section", format!("Bibliothèque {n}")), false);
+                app.open(View::new("children", format!("Série {n}")), true);
+                assert_eq!(app.trail().len(), 1);
+            }
+            assert_eq!(app.history.len(), 24);
+            for _ in 0..12 {
+                app.history_button(ctx, PointerButton::Extra1);
+                assert!(app.trail().is_empty());
+                app.history_button(ctx, PointerButton::Extra1);
+                assert!(app.trail().len() <= 1);
+            }
+            assert!(app.history.is_empty());
+            for _ in 0..24 {
+                app.history_button(ctx, PointerButton::Extra2);
+            }
+            assert_eq!(app.trail().len(), 1);
+            assert_eq!(app.view.title, "Série 39");
+            assert!(app.future.is_empty());
+        });
+    }
+
+    #[test]
     fn same_search_keeps_one_step_back_and_respects_the_selected_scope() {
         with_app(|_, app| {
             app.search = "  L’île  ".into();
@@ -665,6 +825,20 @@ mod tests {
             assert_eq!(app.view.mode, "search");
             app.back();
             assert_eq!(app.view.mode, "home");
+        });
+    }
+
+    #[test]
+    fn logo_opens_the_reachable_home_even_from_settings() {
+        with_app(|_, app| {
+            for (local, mode) in [(false, "home"), (true, "offline")] {
+                app.extra.local = local;
+                app.screen = Screen::Settings;
+                app.view = View::new("file", "Le phare");
+                app.logo_home();
+                assert!(app.screen == Screen::Library);
+                assert_eq!(app.view.mode, mode);
+            }
         });
     }
 
@@ -699,6 +873,7 @@ mod tests {
                             let mut controls =
                                 vec![query, rect(ui.make_persistent_id(("navigation", "browse")))];
                             for name in [
+                                "home-logo",
                                 "search-scope",
                                 "Effacer la recherche",
                                 "Rechercher",

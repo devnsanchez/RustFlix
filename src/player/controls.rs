@@ -16,6 +16,8 @@ const BINDINGS: &CStr = c"MOUSE_MOVE script-message luma-move
 MOUSE_LEAVE script-message luma-leave
 MBTN_LEFT script-binding luma-click
 MBTN_LEFT_DBL script-message luma-double
+MBTN_BACK script-message luma-back
+MBTN_FORWARD script-message luma-forward
 WHEEL_UP script-message luma-up
 WHEEL_DOWN script-message luma-down
 ESC script-message luma-escape
@@ -80,6 +82,7 @@ impl Input {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Menu {
+    Options,
     Audio,
     Captions,
     Chapters,
@@ -119,12 +122,10 @@ impl Setting {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Action {
-    Close,
     Stop,
     Previous,
     Next,
     Download,
-    Inactive,
     Play,
     Mute,
     Full,
@@ -298,8 +299,39 @@ impl<'a> Transport<'a> {
         self.hit().map_or(Action::Picture, |h| h.action)
     }
 
+    fn options_menu(&self) -> impl Iterator<Item = Action> {
+        [
+            (!self.info.audio.is_empty()).then_some(Action::Menu(Menu::Audio)),
+            (!self.info.subs.is_empty() || !self.external.is_empty())
+                .then_some(Action::Menu(Menu::Captions)),
+            (self.seekable && !self.info.chapters.is_empty())
+                .then_some(Action::Menu(Menu::Chapters)),
+            (!self.options.live).then_some(Action::Menu(Menu::Speed)),
+            (!self.options.live && self.options.download_available).then_some(Action::Download),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    fn row_action(&self, menu: Menu, index: usize) -> Action {
+        if menu == Menu::Options {
+            self.options_menu().nth(index).unwrap_or(Action::Panel)
+        } else {
+            Action::Pick(index)
+        }
+    }
+
+    fn toggle_menu(&mut self, menu: Menu) {
+        self.menu = (self.menu != Some(menu)).then_some(menu);
+        self.focus = None;
+        self.scroll = 0;
+        // The first layout centres the selection using the actual panel height.
+        self.rows = 0;
+    }
+
     fn selected(&self, menu: Menu) -> Option<usize> {
         match menu {
+            Menu::Options => None,
             Menu::Speed => SPEEDS.iter().position(|v| (v - self.speed).abs() < 0.001),
             Menu::Chapters => self
                 .info
@@ -313,6 +345,7 @@ impl<'a> Transport<'a> {
 
     fn count(&self, menu: Menu) -> usize {
         match menu {
+            Menu::Options => self.options_menu().count(),
             Menu::Audio => self.info.audio.len(),
             Menu::Captions => 1 + self.info.subs.len() + self.external.len(),
             Menu::Chapters => self.info.chapters.len(),
@@ -328,6 +361,7 @@ impl<'a> Transport<'a> {
             return;
         }
         match menu {
+            Menu::Options => {}
             Menu::Audio => p.set_number(c"aid", self.info.audio[i].id as f64),
             Menu::Speed => p.set_number(c"speed", SPEEDS[i]),
             Menu::Chapters => self.seek(p, self.info.chapters[i].start),
@@ -384,7 +418,7 @@ impl<'a> Transport<'a> {
             }
         }
         match action {
-            Action::Close | Action::Stop => return Outcome::Stop,
+            Action::Stop => return Outcome::Stop,
             Action::Previous if self.options.previous_title.is_some() => return Outcome::Previous,
             Action::Next if self.options.next_title.is_some() => return Outcome::Next,
             Action::Download if self.options.download_available => return Outcome::Download,
@@ -413,12 +447,7 @@ impl<'a> Transport<'a> {
                 }
             }
             Action::Time => self.remaining = !self.remaining,
-            Action::Menu(m) => {
-                self.menu = (self.menu != Some(m)).then_some(m);
-                self.scroll = 0;
-                // The first layout will centre the selection using the actual panel height.
-                self.rows = 0;
-            }
+            Action::Menu(m) => self.toggle_menu(m),
             Action::Pick(i) => self.pick(p, captions, i),
             Action::Picture => {
                 // Only two nearby clicks on the picture toggle fullscreen.
@@ -517,7 +546,7 @@ impl<'a> Transport<'a> {
                 {
                     return Outcome::Continue;
                 }
-                if !matches!(hit.action, Action::Inactive | Action::Panel) {
+                if hit.action != Action::Panel {
                     self.pointer_actions += 1;
                 }
                 match hit.action {
@@ -531,13 +560,14 @@ impl<'a> Transport<'a> {
                 return Outcome::Continue;
             }
             Escape => {
-                if self.menu.take().is_none() {
-                    if self.is_fullscreen(p) {
-                        return self.activate(p, captions, Action::Full);
-                    }
-                    return Outcome::Stop;
+                if self.menu.take().is_some() {
+                    self.focus = None;
+                    return Outcome::Continue;
                 }
-                return Outcome::Continue;
+                if self.is_fullscreen(p) {
+                    return self.activate(p, captions, Action::Full);
+                }
+                return Outcome::Stop;
             }
             Wheel(step) | Key(step) => {
                 if let Some(menu) = self.menu {
@@ -563,7 +593,7 @@ impl<'a> Transport<'a> {
             Enter => self.menu.map_or(Action::Play, |m| {
                 self.focus
                     .or_else(|| self.selected(m))
-                    .map_or(Action::Panel, Action::Pick)
+                    .map_or(Action::Panel, |i| self.row_action(m, i))
             }),
             Seek(by) => Action::Jump(by),
             Previous => Action::Previous,

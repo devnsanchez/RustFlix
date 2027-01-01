@@ -135,8 +135,11 @@ impl Canvas {
         // Pixel-aligned bands prevent seams at fractional display scales. This
         // overlay stays cached in libass while the interactive layer changes.
         for bottom in [false, true] {
-            let depth =
-                self.h.min(if bottom { 520. } else { 460. }) * if bottom { 0.50 } else { 0.41 };
+            let depth = if bottom {
+                (self.h * 0.48).min(214.)
+            } else {
+                (self.h * 0.36).min(136.)
+            };
             let mut last = 0.;
             for i in 1..=64 {
                 let t = i as f32 / 64.;

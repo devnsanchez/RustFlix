@@ -169,18 +169,6 @@ impl Luma {
         });
         let mut view = View::new("person", name).with_id(id);
         view.subject = Some(Arc::new(person.clone()));
-        // The inline Discover detail normally returns to its search results.
-        // Preserve that extra level when following a credit to another page.
-        if self.view.mode == "discover"
-            && let Some(id) = &self.discover_detail
-            && let Some(item) = rows(&self.data["items"]).iter().find(|m| m["id"] == *id)
-        {
-            let mut title = View::new("plex-title", value(item, "title")).with_id(id);
-            title.subject = Some(Arc::new(item.clone()));
-            self.open(view, true);
-            self.push_history(title);
-            return;
-        }
         self.open(view, true);
     }
 

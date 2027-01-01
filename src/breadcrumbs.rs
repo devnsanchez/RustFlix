@@ -3,11 +3,11 @@ use super::*;
 
 impl Luma {
     fn return_to(&mut self, index: usize) {
-        if index < self.history.len() {
-            self.history.truncate(index + 1);
-            self.discover_detail = None;
+        let inline = self.discover_detail.is_some() && self.view.mode != "plex-title";
+        let count = self.trail().len() + usize::from(inline);
+        if index < count {
+            self.back_by(count - index);
         }
-        self.back();
     }
 
     /// Reserve the right end for a shortcut when the page is scrolled down.
@@ -19,7 +19,7 @@ impl Luma {
             .discover_detail
             .as_ref()
             .filter(|_| self.view.mode != "plex-title");
-        let count = self.history.len() + usize::from(inline.is_some());
+        let count = self.trail().len() + usize::from(inline.is_some());
         if count == 0 {
             return None;
         }
@@ -53,7 +53,7 @@ impl Luma {
                 |ui| {
                     ui.set_width(282.);
                     ScrollArea::vertical().max_height(280.).show(ui, |ui| {
-                        for (i, view) in self.history[..first].iter().enumerate().rev() {
+                        for (i, view) in self.trail()[..first].iter().enumerate().rev() {
                             if catalog::nav_row(ui, &i.to_string(), BACK, &view.title, false) {
                                 target = Some(i);
                             }
@@ -64,7 +64,7 @@ impl Luma {
             x += 50.;
         }
         for i in first..count {
-            let view = self.history.get(i).unwrap_or(&self.view);
+            let view = self.trail().get(i).unwrap_or(&self.view);
             let name = &view.title;
             let text = ui
                 .painter()
@@ -170,6 +170,13 @@ mod tests {
         assert_eq!(app.history.len(), 1);
         app.back();
         assert_eq!(app.view.mode, "home");
+        app.starting = false;
+        for mode in ["section", "children", "season", "discover"] {
+            app.history_button(&ctx, PointerButton::Extra2);
+            assert_eq!(app.view.mode, mode);
+        }
+        app.history_button(&ctx, PointerButton::Extra2);
+        assert_eq!(app.discover_detail.as_deref(), Some("film"));
         drop(app);
         std::fs::remove_dir_all(dir).unwrap();
     }

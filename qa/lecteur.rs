@@ -54,8 +54,7 @@ fn queue_controls_remain_separate_at_all_sizes() {
             Action::Previous,
             Action::Next,
             Action::Stop,
-            Action::Download,
-            Action::Close,
+            Action::Menu(Menu::Options),
         ] {
             let hit = ui.hits.iter().find(|h| h.action == action).unwrap();
             let bounds = Rect::from_min_size(Pos2::ZERO, vec2(canvas.w, canvas.h));
@@ -71,11 +70,25 @@ fn queue_controls_remain_separate_at_all_sizes() {
                 );
             }
         }
-        if canvas.w >= 1000. {
-            for label in ["Arrêter", "Précédent", "Suivant", "Télécharger"] {
-                assert!(canvas.events.contains(label), "missing {label}");
+        assert!(!ui.hits.iter().any(|h| h.action == Action::Download));
+        ui.toggle_menu(Menu::Options);
+        let mut actions = Vec::new();
+        loop {
+            let mut canvas = Canvas::new(w, h, 1.);
+            ui.draw(&mut canvas, 0);
+            for hit in &ui.hits {
+                if matches!(hit.action, Action::Download | Action::Menu(_)) {
+                    actions.push(hit.action);
+                }
             }
+            if ui.scroll + ui.rows >= ui.count(Menu::Options) {
+                break;
+            }
+            assert!(ui.hits.iter().any(|h| h.action == Action::Page(1)));
+            ui.scroll += ui.rows;
         }
+        assert!(ui.options_menu().all(|action| actions.contains(&action)));
+        ui.toggle_menu(Menu::Options);
     }
 }
 
@@ -127,16 +140,13 @@ fn unavailable_neighbours_cannot_be_triggered_by_clicks() {
             .any(|h| matches!(h.action, Action::Download | Action::Next | Action::Previous))
     );
     assert!(ui.hits.iter().any(|h| h.action == Action::Stop));
-    let inactive = ui
-        .hits
-        .iter()
-        .find(|h| h.action == Action::Inactive)
-        .unwrap()
-        .rect;
-    ui.pointer = inactive.center();
-    assert_eq!(ui.target(), Action::Inactive);
+    ui.toggle_menu(Menu::Options);
     ui.draw(&mut canvas, 0);
-    assert!(canvas.events.contains("Aucun titre suivant"));
+    assert!(
+        !ui.hits
+            .iter()
+            .any(|h| matches!(h.action, Action::Download | Action::Next | Action::Previous))
+    );
 }
 
 #[test]
@@ -298,12 +308,14 @@ fn native_player_controls() {
         "seek {}",
         ui.position
     );
+    mouse(&p, &mut ui, Action::Menu(Menu::Options), 0.5, true);
     mouse(&p, &mut ui, Action::Menu(Menu::Chapters), 0.5, true);
     assert_eq!(ui.menu, Some(Menu::Chapters));
     snapshot(&p, "chapitres");
     mouse(&p, &mut ui, Action::Pick(2), 0.5, true);
     pump(&p, &mut ui, 360);
     assert!(ui.position.abs_diff(1_854_000) < 1500);
+    mouse(&p, &mut ui, Action::Menu(Menu::Options), 0.5, true);
     mouse(&p, &mut ui, Action::Menu(Menu::Audio), 0.5, true);
     snapshot(&p, "audio");
     mouse(
@@ -324,6 +336,7 @@ fn native_player_controls() {
     mouse(&p, &mut ui, Action::Pick(1), 0.5, true);
     pump(&p, &mut ui, 280);
     assert_eq!(ui.aid, 2);
+    mouse(&p, &mut ui, Action::Menu(Menu::Options), 0.5, true);
     mouse(&p, &mut ui, Action::Menu(Menu::Captions), 0.5, true);
     mouse(&p, &mut ui, Action::Adjust(Setting::SubSize, 1), 0.5, true);
     mouse(
@@ -338,9 +351,11 @@ fn native_player_controls() {
     snapshot(&p, "sous-titres");
     mouse(&p, &mut ui, Action::Pick(0), 0.5, true);
     assert_eq!(p.sid(), 0);
+    mouse(&p, &mut ui, Action::Menu(Menu::Options), 0.5, true);
     mouse(&p, &mut ui, Action::Menu(Menu::Captions), 0.5, true);
     mouse(&p, &mut ui, Action::Pick(1), 0.5, true);
     assert_eq!(p.sid(), 1);
+    mouse(&p, &mut ui, Action::Menu(Menu::Options), 0.5, true);
     mouse(&p, &mut ui, Action::Menu(Menu::Speed), 0.5, true);
     snapshot(&p, "vitesse");
     mouse(&p, &mut ui, Action::Pick(3), 0.5, true);
@@ -361,6 +376,7 @@ fn native_player_controls() {
     assert!(p.run(&[c"set", c"geometry", c"720x405"]));
     pump(&p, &mut ui, 520);
     snapshot(&p, "compact");
+    mouse(&p, &mut ui, Action::Menu(Menu::Options), 0.5, true);
     mouse(&p, &mut ui, Action::Menu(Menu::Captions), 0.5, true);
     snapshot(&p, "compact-menu");
     assert!(p.run(&[c"keypress", c"ESC"]));
@@ -389,6 +405,7 @@ fn native_player_controls() {
         ui.input(&p, None, Input::Click),
         Outcome::Previous
     ));
+    mouse(&p, &mut ui, Action::Menu(Menu::Options), 0.5, true);
     mouse(&p, &mut ui, Action::Download, 0.5, false);
     assert!(matches!(
         ui.input(&p, None, Input::Click),

@@ -29,6 +29,14 @@ struct Host {
 #[derive(Debug, Default)]
 struct InputQueue(VecDeque<(Signal, Option<Pos2>)>);
 
+fn side_button(button: PointerButton, pressed: bool) -> Option<Input> {
+    match (button, pressed) {
+        (PointerButton::Extra1, true) => Some(Input::Seek(-10)),
+        (PointerButton::Extra2, true) => Some(Input::Seek(30)),
+        _ => None,
+    }
+}
+
 impl InputQueue {
     fn pointer(&mut self, event: Input, pos: Option<Pos2>, pixels_per_point: f32) {
         self.push(Signal::Input(event), pos.map(|p| p * pixels_per_point));
@@ -167,6 +175,9 @@ impl Surface {
                         pressed,
                         ..
                     } => Some((if *pressed { Input::Down } else { Input::Up }, Some(*pos))),
+                    Event::PointerButton {
+                        button, pressed, ..
+                    } => side_button(*button, *pressed).map(|event| (event, None)),
                     Event::PointerGone | Event::WindowFocused(false) => Some((Input::Leave, None)),
                     Event::MouseWheel { delta, .. } if delta.y != 0. => {
                         Some((Input::Wheel(delta.y.signum() as i32), i.pointer.hover_pos()))
@@ -248,6 +259,15 @@ impl PlaybackOptions {
 mod tests {
     use super::*;
     use eframe::egui::pos2;
+
+    #[test]
+    fn side_buttons_seek_once_per_press() {
+        for (button, jump) in [(PointerButton::Extra1, -10), (PointerButton::Extra2, 30)] {
+            assert_eq!(side_button(button, true), Some(Input::Seek(jump)));
+            assert_eq!(side_button(button, false), None);
+        }
+        assert_eq!(side_button(PointerButton::Secondary, true), None);
+    }
 
     #[test]
     fn motion_is_scaled_and_coalesced_only_between_other_events() {

@@ -28,6 +28,8 @@ mod downloads;
 mod extras;
 #[path = "grid_editor.rs"]
 mod grid_editor;
+#[path = "history.rs"]
+mod history;
 #[path = "home_grid.rs"]
 mod home_grid;
 #[path = "navigation.rs"]
@@ -88,6 +90,8 @@ pub struct Luma {
     info: Value,
     view: View,
     history: Vec<View>,
+    section_starts: Vec<usize>,
+    future: Vec<history::Destination>,
     data: Arc<Value>,
     season_cache: catalog::SeasonCache,
     loading: bool,
@@ -178,6 +182,8 @@ impl Luma {
             info: Value::Null,
             view: View::new("home", "Accueil"),
             history: vec![],
+            section_starts: vec![],
+            future: vec![],
             data: Arc::new(Value::Null),
             season_cache: catalog::SeasonCache::default(),
             loading: false,
@@ -269,7 +275,7 @@ impl Luma {
         self.view = View::new("home", "Accueil");
         self.info = Value::Null;
         self.choices.clear();
-        self.history.clear();
+        self.clear_history();
         self.shelf_starts = [0; 3];
         self.search.clear();
         self.search_server = false;
@@ -291,22 +297,6 @@ impl Luma {
             Screen::Login
         };
         self.submit(job);
-    }
-    fn push_history(&mut self, view: View) {
-        if self.history.len() >= 24 {
-            self.history.remove(0);
-        }
-        self.history.push(view);
-    }
-    fn open(&mut self, view: View, keep: bool) {
-        if keep {
-            self.push_history(self.view.clone());
-        } else {
-            self.history.clear();
-        }
-        self.view = view;
-        self.screen = Screen::Library;
-        self.reload(false);
     }
     fn refresh(&mut self) {
         self.reload(true);
@@ -356,43 +346,6 @@ impl Luma {
             self.load_watchlist();
         } else {
             self.api.fetch(s, self.view.clone(), self.serial);
-        }
-    }
-    fn back(&mut self) {
-        if self.screen == Screen::Library
-            && self.view.mode != "plex-title"
-            && self.discover_detail.take().is_some()
-        {
-            return;
-        }
-        if self.grid_editor.take().is_some() {
-            return;
-        }
-        if self.extra.photo.take().is_some() || self.extra.confirm.take().is_some() {
-            return;
-        }
-        if self.screen == Screen::Settings {
-            self.screen = Screen::Library;
-            self.error.clear();
-            return;
-        }
-        if self.screen == Screen::Protected {
-            self.pin.clear();
-            self.remember_profile = false;
-            self.screen = Screen::Profiles;
-            self.error.clear();
-            return;
-        }
-        if self.screen != Screen::Library {
-            return;
-        }
-        if let Some(view) = self.history.pop() {
-            self.view = view;
-            self.reload(false);
-        } else if self.extra.local && self.view.mode != "offline" {
-            self.open(View::new("offline", "Téléchargements"), false);
-        } else if !self.extra.local && self.view.mode != "home" {
-            self.open(View::new("home", "Accueil"), false);
         }
     }
     fn messages(&mut self, ctx: &Context) {
@@ -565,7 +518,7 @@ impl Luma {
                                 self.watchlist_changed(serial, guid, listed);
                             } else if self.serial == serial {
                                 if let Some(next) = self.extra.after.take() {
-                                    self.open(next, false);
+                                    self.reset_catalog(next);
                                 } else {
                                     self.refresh();
                                 }
@@ -682,7 +635,7 @@ impl Luma {
                     self.info = serde_json::json!({"name":"Sur ce PC","mode":"Hors connexion"});
                     self.choices.clear();
                     self.landscape = None;
-                    self.open(View::new("offline", "Téléchargements"), false);
+                    self.reset_catalog(View::new("offline", "Téléchargements"));
                 }
                 Ok(Update::Online(server, info, root, watchlist)) => {
                     self.profile.clear();
@@ -698,7 +651,7 @@ impl Luma {
                     self.landscape = None;
                     self.code.clear();
                     self.choices.clear();
-                    self.open(View::new("home", "Accueil"), false);
+                    self.reset_catalog(View::new("home", "Accueil"));
                 }
                 Err(e) => {
                     self.error = e;
@@ -1242,6 +1195,7 @@ impl eframe::App for Luma {
                 !ctx.input(|i| i.viewport().fullscreen.unwrap_or(false)),
             ));
         }
+        self.mouse_navigation(ctx);
         if !ctx.memory(|m| m.any_popup_open()) && ctx.input(|i| i.key_pressed(Key::Escape)) {
             if ctx.input(|i| i.viewport().fullscreen.unwrap_or(false)) {
                 ctx.send_viewport_cmd(ViewportCommand::Fullscreen(false));

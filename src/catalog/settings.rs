@@ -357,12 +357,14 @@ impl Luma {
             key(ui, "Ctrl + F ou Ctrl + K", "Rechercher un titre");
         }
         key(ui, "Échap", "Quitter le plein écran ou revenir en arrière");
+        key(ui, "Boutons latéraux", "Page précédente ou suivante");
         key(ui, "F11", "Activer ou quitter le plein écran");
         ui.add_space(6.);
         ui.label(RichText::new("Pendant la lecture").font(font(16., true)));
         for (binding, text) in [
             ("Espace", "Lire ou mettre en pause"),
             ("←  /  →", "Reculer de 10 s ou avancer de 30 s"),
+            ("Boutons latéraux", "Reculer de 10 s ou avancer de 30 s"),
             (
                 "Ctrl + ←  /  Ctrl + →",
                 "Titre précédent ou suivant dans la file",

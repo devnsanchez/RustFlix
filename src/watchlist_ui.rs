@@ -17,6 +17,13 @@ pub(super) enum Membership {
 
 impl Luma {
     pub(super) fn show_discover_item(&mut self, item: &Value) {
+        if self.view.mode == "discover" && self.discover_detail.is_none() {
+            self.future.clear();
+        }
+        self.restore_discover_item(item);
+    }
+
+    pub(super) fn restore_discover_item(&mut self, item: &Value) {
         let guid = value(item, "id").to_owned();
         self.art.reset(false);
         self.discover_detail = Some(guid.clone());
@@ -404,6 +411,10 @@ impl Luma {
         for view in self
             .history
             .iter_mut()
+            .chain(self.future.iter_mut().filter_map(|step| match step {
+                history::Destination::Page { view, .. } => Some(view),
+                history::Destination::Settings => None,
+            }))
             .chain(std::iter::once(&mut self.view))
         {
             if view.mode == "plex-title"
