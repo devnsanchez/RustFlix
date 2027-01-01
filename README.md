@@ -14,13 +14,17 @@ RustFlix est un **client Plex indépendant pour Windows x64**. Parcourez les fil
 
 Pour lire vos médias, connectez votre compte Plex et sélectionnez un serveur auquel vous avez accès. **Mon serveur** limite la recherche à vos bibliothèques. **Tout Plex** permet aussi de trouver des titres à ajouter à la Watchlist, même si votre serveur ne les propose pas.
 
-> **[Version stable 1.6.1 pour Windows x64](https://github.com/devnsanchez/RustFlix/releases/tag/windows-4bea4aad05bbaf50d38ad1d487ee19aa5d874737)** · Utilisez le MSI de cette page de téléchargement. L’installateur est non signé et RustApps 1.2.36 ne valide pas son empreinte. Vérifiez le SHA-256 indiqué sur la page avant l’installation. En cas d’alerte, arrêtez l’installation et gardez les protections Windows actives.
+> **[Version stable 1.7.0 pour Windows x64](https://github.com/devnsanchez/RustFlix/releases/tag/windows-6b3f34eae52b0cd6111e394cc3c584e0a924cb51)** · Terminez vos lectures et transferts avant la mise à jour. Pour utiliser RustApps, installez d’abord le [MSI de RustApps 1.2.38](https://github.com/devnsanchez/RustApps/releases/tag/windows-26c59d33a358f5ed2f866fe3a52c71db665b138c). La version 1.2.37 ne valide pas ces nouveaux installateurs non signés. Vérifiez le SHA-256 de chaque MSI sur sa page de téléchargement. En cas d’alerte, arrêtez l’installation et gardez les protections Windows actives.
 >
-> Les [essais sur Windows Server 2025 x64](https://github.com/devnsanchez/RustFlix/actions/runs/53158378398) ont validé l’installation neuve et la mise à niveau depuis la 1.6.0 avec conservation d’un profil fictif. Les [mesures de mise en mémoire tampon](qa/LECTURE-1.3.1.md) utilisent un flux synthétique avec des interruptions contrôlées. La reprise sur serveur distant et le décodage matériel restent à vérifier. [Sécurité](SECURITY.md) · [Données personnelles](PRIVACY.md)
+> Les [essais sur Windows Server 2025 x64](https://github.com/devnsanchez/RustFlix/actions/runs/53172903709) ont validé l’installation neuve et la mise à niveau depuis la 1.6.1 avec conservation d’un profil fictif. Les [mesures de mise en mémoire tampon](qa/LECTURE-1.3.1.md) utilisent un flux synthétique avec des interruptions contrôlées. La reprise sur serveur distant et le décodage matériel restent à vérifier. [Sécurité](SECURITY.md) · [Données personnelles](PRIVACY.md)
 
 L’application utilise Rust, egui, OpenGL et libmpv. Elle communique directement avec Plex et le serveur, sans navigateur intégré. Le serveur peut être distant et le moteur de lecture est inclus.
 
 ### Lecteur réduit dans la version 1.7.0
+
+![Un épisode de Rivages reste visible au bas de la liste des épisodes, avec les commandes de lecture et le bouton Agrandir](docs/apercus/bandeau-1280x810.png)
+
+*Rendu hors écran sur données fictives avec une image d’illustration dans le lecteur. [Voir le bandeau en petite fenêtre](docs/apercus/bandeau-820x566.png).*
 
 Sélectionnez la **flèche en haut à gauche** de la vidéo pour afficher le lecteur en bas de RustFlix. Vous pouvez alors rechercher un film, parcourir une saison ou ouvrir les réglages pendant que la vidéo continue. Le lecteur reste réduit au passage à l’épisode suivant ou au changement de chaîne.
 
@@ -120,7 +124,7 @@ Installez le [MSI Windows x64](https://github.com/devnsanchez/RustFlix/releases/
 
 RustFlix succède à Luma Plex. Depuis la version 0.5.1, le MSI installe `%LOCALAPPDATA%\Programs\RustFlix\RustFlix.exe` et recrée le raccourci du menu Démarrer. Lors de la mise à niveau, il reprend le démarrage Windows si la commande enregistrée correspond exactement à l’ancienne installation de `Luma Plex\Luma.exe`. Une commande personnalisée reste intacte. Pensez à repointer vos raccourcis personnels vers le nouveau fichier.
 
-Les profils, réglages et téléchargements conservent leurs emplacements. L’identifiant RustPilot reste `luma`. Le MSI de la version 1.6.1 est `RustPilot-luma-1.6.1-windows-x64.msi`.
+Les profils, réglages et téléchargements conservent leurs emplacements. L’identifiant RustPilot reste `luma`. Le MSI de la version 1.7.0 est `RustPilot-luma-1.7.0-windows-x64.msi`.
 
 1. Si nécessaire, cliquer sur **Associer mon compte** puis scanner le QR code ou saisir le code sur [plex.tv/link](https://plex.tv/link) depuis un téléphone. La page d’autorisation de Plex est la seule étape qui requiert un navigateur sur l’un des appareils.
 2. Choisir le profil Plex Home. Pour ouvrir directement un profil protégé aux prochains démarrages, saisir son PIN, cocher **Mémoriser mon choix** et valider. Toute personne utilisant cette session Windows pourra alors ouvrir ce profil sans PIN.
