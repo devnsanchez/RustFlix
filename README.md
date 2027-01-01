@@ -14,21 +14,23 @@ RustFlix est un **client Plex indépendant pour Windows x64**. Parcourez les fil
 
 Pour lire vos médias, connectez votre compte Plex et sélectionnez un serveur auquel vous avez accès. **Mon serveur** limite la recherche à vos bibliothèques. **Tout Plex** permet aussi de trouver des titres à ajouter à la Watchlist, même si votre serveur ne les propose pas.
 
-> **[Version stable 1.7.0 pour Windows x64](https://github.com/devnsanchez/RustFlix/releases/tag/windows-6b3f34eae52b0cd6111e394cc3c584e0a924cb51)** · Terminez vos lectures et transferts avant la mise à jour. Pour utiliser RustApps, installez d’abord le [MSI de RustApps 1.2.38](https://github.com/devnsanchez/RustApps/releases/tag/windows-26c59d33a358f5ed2f866fe3a52c71db665b138c). La version 1.2.37 ne valide pas ces nouveaux installateurs non signés. Vérifiez le SHA-256 de chaque MSI sur sa page de téléchargement. En cas d’alerte, arrêtez l’installation et gardez les protections Windows actives.
+> **[Version stable 1.7.1 pour Windows x64](https://github.com/devnsanchez/RustFlix/releases/tag/windows-680cf472b072c1192c66373eaa5aed30a0530327)** · Terminez vos lectures et transferts avant la mise à jour. Pour mettre à jour RustFlix depuis RustApps, utilisez [RustApps 1.2.39](https://github.com/devnsanchez/RustApps/releases/tag/windows-dde27fae954e15e4876a6b36ff8ded13ff9adb1f) ou une version ultérieure. Le catalogue signé de RustApps valide ce MSI sans signature Authenticode. Vérifiez le SHA-256 de chaque MSI sur sa page de téléchargement. En cas d’alerte, arrêtez l’installation et gardez les protections Windows actives.
 >
-> Les [essais sur Windows Server 2025 x64](https://github.com/devnsanchez/RustFlix/actions/runs/53172903709) ont validé l’installation neuve et la mise à niveau depuis la 1.6.1 avec conservation d’un profil fictif. Les [mesures de mise en mémoire tampon](qa/LECTURE-1.3.1.md) utilisent un flux synthétique avec des interruptions contrôlées. La reprise sur serveur distant et le décodage matériel restent à vérifier. [Sécurité](SECURITY.md) · [Données personnelles](PRIVACY.md)
+> Les [essais sur Windows Server 2025 x64](https://github.com/devnsanchez/RustFlix/actions/runs/53193915914) ont validé l’installation neuve et la mise à niveau depuis la 1.7.0 avec conservation d’un profil fictif. Les [mesures de mise en mémoire tampon](qa/LECTURE-1.3.1.md) utilisent un flux synthétique avec des interruptions contrôlées. La reprise sur serveur distant et le décodage matériel restent à vérifier. [Sécurité](SECURITY.md) · [Données personnelles](PRIVACY.md)
 
 L’application utilise Rust, egui, OpenGL et libmpv. Elle communique directement avec Plex et le serveur, sans navigateur intégré. Le serveur peut être distant et le moteur de lecture est inclus.
 
-### Lecteur réduit dans la version 1.7.0
+### Changer de vidéo pendant la lecture
 
 ![Un épisode de Rivages reste visible au bas de la liste des épisodes, avec les commandes de lecture et le bouton Agrandir](docs/apercus/bandeau-1280x810.png)
 
 *Rendu hors écran sur données fictives avec une image d’illustration dans le lecteur. [Voir le bandeau en petite fenêtre](docs/apercus/bandeau-820x566.png).*
 
-Sélectionnez la **flèche en haut à gauche** de la vidéo pour afficher le lecteur en bas de RustFlix. Vous pouvez alors rechercher un film, parcourir une saison ou ouvrir les réglages pendant que la vidéo continue. Le lecteur reste réduit au passage à l’épisode suivant ou au changement de chaîne.
+Sélectionnez la **flèche en haut à gauche** de la vidéo pour afficher le lecteur en bas de RustFlix. Vous pouvez alors rechercher un film, parcourir une saison ou ouvrir les réglages pendant que la vidéo continue.
 
-Le bandeau permet de mettre en pause, de couper le son et de changer de titre ou de chaîne dans la file. Sur une vidéo à la demande, sélectionnez un passage sur la barre de progression si le média le permet. Cliquez sur l’image, le titre ou **Agrandir** pour retrouver le grand lecteur. Utilisez la **croix du lecteur** pour arrêter la lecture avant de lancer un autre média ou de changer de profil ou de serveur.
+Depuis la version 1.7.1, choisissez **Lecture** ou **Reprendre** sur la fiche d’un autre film ou épisode, ouvrez une vidéo téléchargée ou lancez une chaîne. Le nouveau programme remplace la file en cours et s’ouvre dans le grand lecteur. Le volume et la sourdine sont conservés.
+
+Dans le bandeau, **Précédent** et **Suivant** changent de titre ou de chaîne en gardant le lecteur réduit. Le bandeau permet aussi de mettre en pause et de couper le son. Sur une vidéo à la demande, sélectionnez un passage sur la barre de progression si le média le permet. Cliquez sur l’image, le titre ou **Agrandir** pour retrouver le grand lecteur. Utilisez la **croix du lecteur** pour arrêter la lecture, par exemple avant de changer de profil ou de serveur.
 
 ### TV en direct dans la version 1.6.1
 
@@ -124,7 +126,7 @@ Installez le [MSI Windows x64](https://github.com/devnsanchez/RustFlix/releases/
 
 RustFlix succède à Luma Plex. Depuis la version 0.5.1, le MSI installe `%LOCALAPPDATA%\Programs\RustFlix\RustFlix.exe` et recrée le raccourci du menu Démarrer. Lors de la mise à niveau, il reprend le démarrage Windows si la commande enregistrée correspond exactement à l’ancienne installation de `Luma Plex\Luma.exe`. Une commande personnalisée reste intacte. Pensez à repointer vos raccourcis personnels vers le nouveau fichier.
 
-Les profils, réglages et téléchargements conservent leurs emplacements. L’identifiant RustPilot reste `luma`. Le MSI de la version 1.7.0 est `RustPilot-luma-1.7.0-windows-x64.msi`.
+Les profils, réglages et téléchargements conservent leurs emplacements. L’identifiant RustPilot reste `luma`. Le MSI de la version 1.7.1 est `RustPilot-luma-1.7.1-windows-x64.msi`.
 
 1. Si nécessaire, cliquer sur **Associer mon compte** puis scanner le QR code ou saisir le code sur [plex.tv/link](https://plex.tv/link) depuis un téléphone. La page d’autorisation de Plex est la seule étape qui requiert un navigateur sur l’un des appareils.
 2. Choisir le profil Plex Home. Pour ouvrir directement un profil protégé aux prochains démarrages, saisir son PIN, cocher **Mémoriser mon choix** et valider. Toute personne utilisant cette session Windows pourra alors ouvrir ce profil sans PIN.
@@ -376,6 +378,8 @@ Après chaque modification, attendre la fin de `editing` et `loading`, puis vér
 La commande `rustpilot luma grid.get` lit les quatre lignes de l’accueil. Pour grouper les nouveautés sur la troisième ligne, utiliser `rustpilot luma grid.set block=recentMovies row=3 column=left` puis `rustpilot luma grid.set block=recentShows row=3 column=right`. Les autres blocs sont `banner` et `resume`. La largeur `full` demande une ligne sans autre voisin. Chaque modification est enregistrée immédiatement. `rustpilot luma grid.reset` rétablit la disposition initiale. Un brouillon ouvert dans RustFlix bloque ces modifications jusqu’à sa validation ou son annulation.
 
 La commande `state` expose le menu dans `navigation`, la file, les permissions et le transfert courant. Le champ `theme` indique les couleurs RGBA du fond et de la barre du haut (champ `sidebar`). `custom_frame` indique si Windows a accepté les couleurs de la barre de titre et de la bordure de RustFlix. Sur l’accueil, `catalog.page group=recentMovies` et `catalog.page group=recentShows` lisent les deux rangées. Pendant une lecture, `player.state` indique si le moteur utilise la fenêtre de RustFlix (`embedded`). Les actions `player.previous`, `player.next`, `player.stop` et `player.download` correspondent aux commandes du lecteur. Après une opération asynchrone, relire `state` pour vérifier la fin de l’opération et les erreurs éventuelles.
+
+Les commandes `player.play`, `player.queue` et `player.live` peuvent remplacer la lecture en cours. Dans `state`, `switching` reste vrai pendant la fermeture de l’ancienne file. La dernière sélection valide est retenue. `player.stop` annule aussi le lancement en attente. Vérifiez ensuite le titre dans `state` et la lecture effective dans `player.state`.
 
 Dans `player.state`, `reduced` indique que le bandeau est actif. `pointer_ready` indique que le grand lecteur est prêt à recevoir la souris. `control_count` donne le nombre de zones de commande de la vidéo et revient à zéro en mode réduit. Les compteurs `pointer_events` et `pointer_actions` indiquent les événements avec position traités et les actions reconnues sur la partie en cours. Ils sont réinitialisés à chaque partie. Aucune coordonnée n’est transmise à RustPilot.
 

@@ -6,17 +6,17 @@ RustFlix is an independent Plex client for Windows x64. Browse a server you can 
 
 > **Windows x64** · [Release notes and installers](https://github.com/devnsanchez/RustFlix/releases/latest)
 >
-> Finish playback and transfers before updating. For updates through RustApps, install the [RustApps 1.2.38 MSI](https://github.com/devnsanchez/RustApps/releases/tag/windows-26c59d33a358f5ed2f866fe3a52c71db665b138c) first. RustApps 1.2.37 cannot validate these new unsigned installers. Check each release’s SHA-256 checksum before running the MSI. A matching checksum alone does not establish publisher identity. If Windows warns you, stop and keep protection enabled.
+> Finish playback and transfers before updating. Use [RustApps 1.2.39](https://github.com/devnsanchez/RustApps/releases/tag/windows-dde27fae954e15e4876a6b36ff8ded13ff9adb1f) or later to update RustFlix through its signed catalogue. The MSI has no Authenticode signature. Check each release’s SHA-256 checksum before running the MSI. A matching checksum alone does not establish publisher identity. If Windows warns you, stop and keep protection enabled.
 
 ![Fictional series Rivages with the second episode ready to resume at 15 minutes and 41 seconds.](docs/apercus/accueil.png)
 
-## Mini player in 1.7.0
+## Switch videos during playback
 
 ![Rivages keeps playing below the episode list with playback controls and the Agrandir button](docs/apercus/bandeau-1280x810.png)
 
 *Off-screen rendering with fictional data and an illustrative video frame. [View the narrow layout](docs/apercus/bandeau-820x566.png).*
 
-Use the **top-left arrow** on the video to keep watching in the bottom bar while browsing or searching. The bar stays in place across episodes and channel changes. Pause, mute or change tracks in the queue, or select a position on the progress bar for seekable videos. Select the preview, the title or **Agrandir** to restore the large player. Use the **×** inside the player to stop before starting another title or switching profiles or servers.
+Use the **top-left arrow** on the video to keep watching in the bottom bar while browsing or searching. In 1.7.1, start another film, episode, download or live channel from the catalogue. It replaces the queue and opens in the large player with your volume and mute settings intact. The previous and next buttons in the bar keep the player small. Pause, mute or change tracks in the queue, or select a position on the progress bar for seekable videos. Select the preview, the title or **Agrandir** to restore the large player. Use the **×** inside the player to stop playback, for example before switching profiles or servers.
 
 ## Live TV in 1.6.1
 
