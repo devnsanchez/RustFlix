@@ -662,7 +662,7 @@ impl Luma {
                     }
                     .to_owned(),
                 ),
-                "tv" => (title(item), value(item, "source").into()),
+                "tuners" => (title(item), value(item, "source").into()),
                 "guide" => (
                     format!("{}    {}", value(item, "time"), title(item)),
                     if item["now"] == true {
@@ -689,7 +689,7 @@ impl Luma {
             let space = match mode {
                 "channels" => 256.,
                 "playlist" => 218.,
-                "tv" | "choose-list" => 155.,
+                "tuners" | "choose-list" => 155.,
                 _ => 24.,
             };
             clipped(
@@ -722,7 +722,7 @@ impl Luma {
             );
             let b = area(row.right() - 125., row.top() + 15., 109., 38.);
             ui.push_id(i, |ui| match mode {
-                "tv" => {
+                "tuners" => {
                     if button(ui, b, "open", "Chaînes", NEXT, false) {
                         self.open(
                             View::new("channels", title(item)).with_id(value(item, "id")),

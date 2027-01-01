@@ -764,6 +764,36 @@ fn home_spotlight_follows_the_selected_item_and_resets_after_refresh() {
 }
 
 #[test]
+fn live_tv_uses_the_same_catalogue_without_a_server_and_across_two_servers() {
+    let ctx = Context::default();
+    let mut app = sample(&ctx);
+    app.reset_catalog(View::new("tv", "TV en direct"));
+    let initial = app.data.clone();
+    let picker = sized_layout(&ctx, &mut app, 820., 566.);
+    visible(&picker, "Serveurs Plex");
+    visible(&picker, "France 24");
+    assert!(!picker.iter().any(|(label, _)| label == "Tuner Plex"));
+    for (width, height) in [(820., 566.), (1440., 850.)] {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        app.server = Some(Server::local(&address, "test"));
+        app.reset_catalog(View::new("tv", "TV en direct"));
+        let labels = sized_layout(&ctx, &mut app, width, height);
+        assert_eq!(app.data, initial);
+        assert!(!app.loading && app.error.is_empty());
+        visible(&labels, "TV en direct");
+        visible(&labels, "Tuner Plex");
+        visible(&labels, "France 24");
+        visible(&labels, "Toutes");
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+}
+
+#[test]
 fn empty_home_and_failed_pages_offer_recovery_without_an_account() {
     let ctx = Context::default();
     let mut app = sample(&ctx);

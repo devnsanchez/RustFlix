@@ -1,4 +1,4 @@
-RustFlix 1.1.1   •   Client indépendant pour Plex   •   Windows x64
+RustFlix 1.6.0   •   Client indépendant pour Plex   •   Windows x64
 
 Dans Recommandations, retrouve les sorties récentes, les titres populaires
 et les Top 10 de JustWatch France. Fais défiler la page pour passer d’une
@@ -102,8 +102,13 @@ Accueil et bibliothèques
   aléatoire aux titres affichés et conserve l’ordre enregistré sur Plex.
 • Consulte les photos, l’historique et, selon les droits, l’activité.
   Le propriétaire peut lancer une analyse manuelle d’une bibliothèque.
-• « TV en direct » donne accès aux chaînes et au guide si ton serveur
-  expose un tuner configuré. Cette fonction est expérimentale.
+• Avec un profil non restreint, ouvre « Parcourir » puis « TV en direct »
+  ou choisis « TV en direct » dans « Mes serveurs ». Les chaînes gratuites
+  se regardent par Internet, sans tuner et quel que soit ton serveur.
+• Cherche une chaîne ou filtre par catégorie. Pendant la lecture, passe à
+  la chaîne précédente ou suivante avec Ctrl + ← et Ctrl + →.
+• « Tuner Plex » conserve les chaînes et le guide de ton serveur si un
+  tuner y est configuré. Cette fonction reste expérimentale.
 
 Lecture
 

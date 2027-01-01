@@ -40,6 +40,8 @@ mod people_ui;
 mod pilot;
 #[path = "recommendations_ui.rs"]
 mod recommendations_ui;
+#[path = "tv_view.rs"]
+mod tv_view;
 #[path = "watchlist_ui.rs"]
 mod watchlist_ui;
 #[path = "windows_options.rs"]
@@ -301,11 +303,44 @@ impl Luma {
     fn refresh(&mut self) {
         self.reload(true);
     }
+    fn tv_restricted(&self) -> bool {
+        self.extra.local || self.info["profileRestricted"] == true
+    }
+
+    fn tv_from_picker(&self) -> bool {
+        self.view.mode == "tv" && self.server.is_none() && !self.extra.local
+    }
+
+    fn load_tv(&mut self) {
+        self.serial += 1;
+        self.api.discard_pages();
+        self.loading = false;
+        self.error.clear();
+        self.search.clear();
+        self.art.reset(false);
+        let items: Vec<_> = crate::tv_channels::CHANNELS
+            .iter()
+            .enumerate()
+            .filter(|_| !self.tv_restricted())
+            .map(|(i, c)| {
+                serde_json::json!({
+                    "id": c.id, "title": c.name, "group": c.group,
+                    "number": (i + 1).to_string(), "kind": "channel"
+                })
+            })
+            .collect();
+        self.data = Arc::new(serde_json::json!({"total":items.len(),"items":items}));
+    }
+
     fn reload(&mut self, force: bool) {
         self.recommendations_pending = false;
         self.discover_detail = None;
         self.extra.reset_page();
         self.membership = Membership::Hidden;
+        if self.view.mode == "tv" {
+            self.load_tv();
+            return;
+        }
         let s = if matches!(self.view.mode, "offline" | "file") {
             let Some(path) = self.extra.root.clone() else {
                 return;
@@ -570,6 +605,11 @@ impl Luma {
                     self.can_skip = more;
                     continue;
                 }
+                Ok(Update::TvEnded) => {
+                    self.can_skip = false;
+                    self.playing.clear();
+                    continue;
+                }
                 Ok(Update::End(synced)) => {
                     self.can_skip = false;
                     self.playing.clear();
@@ -617,8 +657,13 @@ impl Luma {
                     self.choices = v;
                     self.screen = Screen::Profiles;
                 }
-                Ok(Update::Servers { rows, error }) => {
+                Ok(Update::Servers {
+                    rows,
+                    error,
+                    restricted,
+                }) => {
                     self.screen = Screen::Servers;
+                    self.info = serde_json::json!({"profileRestricted":restricted});
                     self.choices = rows;
                     self.error = error.unwrap_or_default();
                     self.profile.clear();
@@ -891,6 +936,21 @@ impl Luma {
                     FG,
                 );
                 let footer = bottom - if error { 94. } else { 35. };
+                if !profiles
+                    && !self.busy
+                    && !self.tv_restricted()
+                    && button(
+                        ui,
+                        area(r.right() - 194., top - 20., 168., 40.),
+                        "picker-tv",
+                        "TV en direct",
+                        SHOW,
+                        false,
+                    )
+                {
+                    self.reset_catalog(View::new("tv", "TV en direct"));
+                    return;
+                }
                 let mut list_y = top + 45.;
                 if !profiles && !self.busy && !self.choices.is_empty() {
                     remember_choice(

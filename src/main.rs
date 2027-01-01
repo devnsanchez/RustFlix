@@ -26,6 +26,8 @@ mod session;
 mod stream;
 mod style;
 mod transcode;
+mod tv_channels;
+mod tv_stream;
 mod update;
 mod watchlist;
 mod window;

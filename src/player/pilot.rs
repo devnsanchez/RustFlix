@@ -115,6 +115,7 @@ impl Transport<'_> {
                 Ok(json!({"accepted":true}))
             }
             "player.volume" => set(c"volume", &bounded(a, 0., 100.)?),
+            "player.speed" if self.options.live => Err("Vitesse fixe pendant le direct.".into()),
             "player.speed" => set(c"speed", &bounded(a, 0.5, 2.)?),
             "player.audio_delay" => set(c"audio-delay", &bounded(a, -10., 10.)?),
             "player.sub_delay" => set(c"sub-delay", &bounded(a, -60., 60.)?),

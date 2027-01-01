@@ -88,6 +88,7 @@ pub enum Update {
     Servers {
         rows: Vec<Value>,
         error: Option<String>,
+        restricted: bool,
     },
     ServerRemembered(bool),
     Online(Server, Value, Option<PathBuf>, Option<Arc<Watchlist>>),
@@ -110,6 +111,7 @@ pub enum Update {
     Failed(u64, String),
     Playing(String, bool),
     End(bool),
+    TvEnded,
 }
 pub type ResultMsg = Result<Update, String>;
 
@@ -337,6 +339,7 @@ impl Backend {
                 return Update::Servers {
                     rows: vec![],
                     error: Some(error),
+                    restricted: self.account.profile_restricted,
                 };
             }
         };
@@ -364,7 +367,11 @@ impl Backend {
                 row
             })
             .collect();
-        Update::Servers { rows, error }
+        Update::Servers {
+            rows,
+            error,
+            restricted: self.account.profile_restricted,
+        }
     }
     fn connect(&mut self, id: &str, remember: bool) -> Update {
         // A retry can refresh the resources. Always return the up-to-date
@@ -554,7 +561,7 @@ impl Service {
                     _ => Err("Reconnectez le serveur pour afficher cette page.".into()),
                 },
                 Source::Remote(server) => match view.mode {
-                    "tv" => features::tuners(&server),
+                    "tuners" => features::tuners(&server),
                     "channels" => features::channels(&server, &view.id, view.start),
                     "guide" => features::guide(&server, &view.id, &view.term, view.start),
                     "sessions" | "history" => {
@@ -822,6 +829,9 @@ impl Service {
         });
     }
 }
+
+#[path = "tv_playback.rs"]
+mod tv_playback;
 
 #[cfg(test)]
 #[path = "../qa/server_choice.rs"]

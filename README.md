@@ -20,6 +20,14 @@ Pour lire vos médias, connectez votre compte Plex et sélectionnez un serveur a
 
 L’application utilise Rust, egui, OpenGL et libmpv. Elle communique directement avec Plex et le serveur, sans navigateur intégré. Le serveur peut être distant et le moteur de lecture est inclus.
 
+### TV en direct dans la version 1.6.0
+
+Avec un profil Plex non restreint, ouvrez **Parcourir → TV en direct** ou cliquez sur **TV en direct** dans **Mes serveurs**. Retrouvez les mêmes chaînes sur tous vos serveurs, même si aucun tuner n’est configuré. Le catalogue est intégré à RustFlix. Seule la lecture nécessite une connexion au diffuseur.
+
+Recherchez une chaîne par nom ou filtrez par catégorie. Sélectionnez sa carte pour la regarder dans le lecteur habituel. Utilisez les commandes précédente et suivante ou **Ctrl + ←** et **Ctrl + →** pour changer de chaîne dans l’ordre du catalogue. La flèche de retour arrête le direct.
+
+La sélection francophone comprend notamment France 24, BFMTV, TV5MONDE Info, Euronews et des télévisions locales. Elle est limitée aux directs gratuits compatibles avec le lecteur. La disponibilité dépend du diffuseur, du pays et des droits de chaque programme. Les bouquets payants et l’intégralité de la TNT ne sont pas inclus.
+
 ### Navigation et lecteur dans la version 1.5.1
 
 Cliquez sur le **logo rouge** en haut à gauche pour revenir en haut de l’accueil. Hors connexion, il ouvre les téléchargements. Les **boutons latéraux de la souris** permettent de revenir à la page précédente ou de retrouver la suivante, même si vous avez changé de rubrique.
@@ -221,7 +229,7 @@ Les deux vues suivantes illustrent les commandes d’une version antérieure du 
 - En **Qualité d’origine**, choisir la version sur la fiche. Les parties d’un même titre sont lues à la suite et les temps de reprise sont cumulés. La progression en ligne est envoyée au serveur pendant la lecture et à l’arrêt. Les pistes audio et les sous-titres intégrés passent par libmpv. Les sous-titres texte externes SRT, WebVTT, ASS et SSA fournis par le serveur sont chargés à la demande, dans la limite de 4 Mio par fichier. **J** et **Maj + J** changent la sélection. Les menus du lecteur proposent les pistes, chapitres et vitesses de lecture.
 - Dans **Réglages → Lecture**, activer le saut des introductions pour les épisodes lus en qualité d’origine. L’option est désactivée par défaut. Elle exige un marqueur Plex valide compris dans une partie de durée connue. Un retour arrière manuel permet de revoir l’introduction.
 - Pour réduire le débit, choisir sur la fiche **720p à 2 Mbit/s**, **1080p à 4 Mbit/s** ou **1080p à 8 Mbit/s**. Ces modes demandent une conversion MKV progressive au serveur. Sa configuration et sa capacité de calcul déterminent si la lecture aboutit. Les déplacements hors du tampon sont limités.
-- **Historique** affiche les lectures visibles pour le profil. **Activité** et la demande d’analyse manuelle d’une bibliothèque sont réservées au propriétaire. **TV en direct** propose les chaînes et le guide du jour pour les tuners DVR compatibles. Cette intégration reste expérimentale et n’a pas été vérifiée sur un tuner physique.
+- **Historique** affiche les lectures visibles pour le profil. **Activité** et la demande d’analyse manuelle d’une bibliothèque sont réservées au propriétaire. **TV en direct → Tuner Plex** conserve les chaînes et le guide du jour des tuners DVR compatibles. Cette intégration reste expérimentale et n’a pas été vérifiée sur un tuner physique.
 
 ## Commandes du lecteur
 

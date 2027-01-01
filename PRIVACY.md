@@ -10,6 +10,8 @@ Dans Mes téléchargements, supprimez les copies dont vous n’avez plus besoin.
 
 ## Connexions
 
+Le catalogue des chaînes gratuites de **TV en direct** et sa recherche fonctionnent localement. À la lecture, RustFlix contacte le diffuseur et ses hébergeurs vidéo par HTTPS. Ils voient votre adresse IP et les ressources demandées. Le client ne leur transmet aucun identifiant Plex. Il conserve les segments en mémoire le temps de la lecture et ne signale pas cette progression au serveur Plex. Le bouton **Tuner Plex** utilise quant à lui votre serveur et ses droits d’accès.
+
 À l’ouverture de **Recommandations** et lors de son actualisation, RustFlix demande les tendances françaises à `apis.justwatch.com` et les affiches visibles à `images.justwatch.com`. Les actualisations automatiques ont lieu uniquement quand vous consultez la page. Ces services voient votre adresse IP et les ressources demandées. RustFlix ne leur envoie aucun identifiant Plex, titre de votre bibliothèque ni historique de lecture. La sélection reste en mémoire pendant la session.
 
 Quand vous ouvrez une recommandation, RustFlix envoie à Plex Discover l’identifiant public IMDb ou TMDB du titre pour trouver sa correspondance. Seul un choix explicite modifie votre Watchlist. [Confidentialité de JustWatch](https://support.justwatch.com/article/privacy-policy)

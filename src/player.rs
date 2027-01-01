@@ -19,6 +19,9 @@ mod audio_tests;
 mod controls;
 mod media_info;
 mod surface;
+#[cfg(test)]
+#[path = "../qa/tv_native.rs"]
+mod tv_native;
 pub(crate) use surface::Surface;
 #[path = "player/remote.rs"]
 mod remote;
@@ -257,6 +260,12 @@ impl Player {
         start_ms: u64,
         options: &PlaybackOptions,
     ) -> Result<(), String> {
+        self.configure(options)?;
+        self.initialize()?;
+        self.load(url, title, start_ms)
+    }
+
+    fn configure(&self, options: &PlaybackOptions) -> Result<(), String> {
         // These budgets cover compressed packets, not GPU textures or decoded frames.
         let limits = options.read_ahead();
         let ahead = CString::new(format!("{}MiB", limits.mib)).unwrap();
@@ -274,8 +283,15 @@ impl Player {
             self.option(c"cache-pause-initial", c"no")?;
             self.option(c"cache-pause-wait", c"2")?;
         }
-        // Let the relay complete its 30 s read before abandoning the socket.
-        let timeout = if options.distant_vod() { c"35" } else { c"15" };
+        // Live TV can wait for a long HLS segment and retry a CDN request.
+        // Let the relay expire before abandoning its local socket.
+        let timeout = if options.live {
+            c"55"
+        } else if options.distant_vod() {
+            c"35"
+        } else {
+            c"15"
+        };
         for (name, value) in [
             (c"config", c"no"),
             (c"terminal", c"no"),
@@ -350,11 +366,15 @@ impl Player {
         } else {
             self.option(c"slang", c"fr,fra,fre")?;
         }
+        Ok(())
+    }
+
+    fn initialize(&self) -> Result<(), String> {
         // SAFETY: exclusive session on the playback thread, initialized once.
         if unsafe { (self.init)(self.ctx) } < 0 {
             return Err("Le moteur de lecture n’a pas pu démarrer.".into());
         }
-        self.load(url, title, start_ms)
+        Ok(())
     }
 
     fn load(&self, url: &CStr, title: &str, start_ms: u64) -> Result<(), String> {
@@ -398,6 +418,19 @@ impl Player {
             }
         }
         self.load(url, title, start_ms)
+    }
+
+    fn stop_file(&self) -> bool {
+        // Skip can happen while paused or still opening the file. Consume its
+        // END_FILE here so it cannot be mistaken for the end of the next title.
+        self.run(&[c"stop"]);
+        let closing = Instant::now();
+        while closing.elapsed() < Duration::from_secs(2) {
+            if matches!(self.signal(0.05), Signal::End(_) | Signal::Shutdown) {
+                return true;
+            }
+        }
+        false
     }
 
     fn tracks<T>(&self, extract: impl FnOnce(&[u8]) -> Option<T>) -> Option<T> {
@@ -764,9 +797,15 @@ impl<'a> Playback<'a> {
                 self.player.insert(player)
             }
         };
-        play_inner(
+        let result = play_inner(
             player, title, start_ms, options, source, self.stop, progress,
-        )
+        );
+        if options.live && result.is_err() {
+            // A late END_FILE from an unresponsive station must not affect
+            // the next channel when the user has already requested a switch.
+            self.player = None;
+        }
+        result
     }
 }
 
@@ -832,6 +871,9 @@ fn play_inner(
             Signal::Shutdown => break Ok(false),
             Signal::End(reason) => {
                 let end = reached_end(reason, started, position, duration);
+                if options.live && end.is_err() {
+                    break Err("Le direct est indisponible. Réessayez dans un instant.".into());
+                }
                 if matches!(end, Ok(true)) && duration > 0 {
                     position = duration;
                 }
@@ -904,6 +946,11 @@ fn play_inner(
         }
         if !started {
             if opened.elapsed() > Duration::from_secs(40) {
+                if options.live {
+                    break Err(
+                        "Le direct met trop longtemps à démarrer. Vérifiez votre connexion.".into(),
+                    );
+                }
                 break Err(
                     "La lecture met trop longtemps à démarrer. Vérifie la connexion au serveur."
                         .into(),
@@ -942,6 +989,9 @@ fn play_inner(
             last_motion = Instant::now();
             "paused"
         } else if last_motion.elapsed() > Duration::from_secs(45) {
+            if options.live {
+                break Err("Le direct ne répond plus. Vérifiez votre connexion.".into());
+            }
             break Err("Le flux ne répond plus. Vérifie la connexion au serveur.".into());
         } else {
             "playing"
@@ -963,16 +1013,8 @@ fn play_inner(
     if captions.is_some() {
         player.run(&[c"disable-section", c"luma-subs"]);
     }
-    if !ended {
-        // Skip can happen while paused or still opening the file. Consume its
-        // END_FILE here so it cannot be mistaken for the end of the next title.
-        player.run(&[c"stop"]);
-        let closing = Instant::now();
-        while closing.elapsed() < Duration::from_secs(2) {
-            if matches!(player.signal(0.05), Signal::End(_) | Signal::Shutdown) {
-                break;
-            }
-        }
+    if !ended && !player.stop_file() && options.live {
+        return Err("La chaîne précédente n’a pas répondu à temps.".into());
     }
     result
 }

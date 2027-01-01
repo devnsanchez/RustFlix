@@ -109,6 +109,18 @@ impl Luma {
         if self.screen != Screen::Library {
             return;
         }
+        if self.tv_from_picker() {
+            if !self.playing.is_empty() {
+                self.error = "Arrêtez la lecture pour revenir aux serveurs.".into();
+                return;
+            }
+            self.clear_history();
+            self.data = Arc::new(Value::Null);
+            self.view = View::new("home", "Accueil");
+            self.screen = Screen::Servers;
+            self.error.clear();
+            return;
+        }
         if self.view.mode != "plex-title" && self.discover_detail.is_some() {
             if let Some(view) = self.inline_title() {
                 self.push_forward(Destination::Page {

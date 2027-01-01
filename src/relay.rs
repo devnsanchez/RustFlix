@@ -22,6 +22,10 @@ pub(crate) struct Signal {
 }
 
 impl Signal {
+    pub fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::Acquire)
+    }
+
     pub fn stop(&self) {
         self.stopped.store(true, Ordering::Release);
         self.wake();
@@ -56,7 +60,7 @@ impl Listener {
     /// Drain pending connections before sleeping. Recheck shutdown even if
     /// connections are continuously queued or stop arrived before poll().
     pub fn accept(&mut self, mut cleanup: impl FnMut()) -> io::Result<Option<TcpStream>> {
-        while !self.signal.stopped.load(Ordering::Acquire) {
+        while !self.signal.is_stopped() {
             cleanup();
             match self.socket.accept() {
                 Ok((socket, _)) => {

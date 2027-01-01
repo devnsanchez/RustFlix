@@ -481,6 +481,19 @@ impl Luma {
         ui.painter()
             .hline(r.x_range(), r.bottom() - 1., Stroke::new(1_f32, LINE));
         let y = r.top() + 16.;
+        if self.tv_from_picker() {
+            if button(
+                ui,
+                area(r.left() + 24., y, 184., 40.),
+                "back-servers",
+                "Serveurs Plex",
+                BACK,
+                false,
+            ) {
+                self.back();
+            }
+            return;
+        }
         let recommendations = self.info["profileRestricted"] != true;
         let roomy = r.width() >= 1360.;
         let margin = if roomy { 28. } else { 14. };
@@ -581,6 +594,7 @@ impl Luma {
                     | "playlists"
                     | "playlist"
                     | "tv"
+                    | "tuners"
                     | "resume"
                     | "sessions"
                     | "channels"

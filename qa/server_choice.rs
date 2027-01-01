@@ -111,12 +111,12 @@ fn remembers_only_the_verified_server_of_the_current_profile() {
         }
         let mut next = backend(dir, 41);
         let manual = next.server_choices(list(), false);
-        assert!(matches!(manual, Update::Servers { rows, error: None }
+        assert!(matches!(manual, Update::Servers { rows, error: None, .. }
             if rows[1]["remembered"] == true && rows[0]["remembered"] == false));
         let missing = next.server_choices(Ok(vec![b.clone()]), true);
         assert!(matches!(missing, Update::Servers { rows, .. } if rows.len() == 1));
         let other = backend(dir, 42).server_choices(list(), true);
-        assert!(matches!(other, Update::Servers { rows, error: None }
+        assert!(matches!(other, Update::Servers { rows, error: None, .. }
             if rows.iter().all(|row| row["remembered"] == false)));
         assert!(matches!(
             next.server_choices(list(), true),
@@ -144,8 +144,10 @@ fn rejects_a_different_machine_and_allows_toggling_the_connected_server() {
             Err(_) | Ok(Update::Servers { error: Some(_), .. })
         ));
         let unchanged = app.server_choices(list(), true);
-        assert!(matches!(unchanged, Update::Servers { rows, error: None }
-            if rows.iter().all(|row| row["remembered"] == false)));
+        assert!(
+            matches!(unchanged, Update::Servers { rows, error: None, .. }
+            if rows.iter().all(|row| row["remembered"] == false))
+        );
         assert!(
             matches!(app.run(connect("a", false)), Ok(Update::Online(_, info, _, _))
             if info["serverRemembered"] == false)
@@ -174,7 +176,7 @@ fn only_server_opens_at_login_but_explicit_change_always_shows_the_picker() {
             Update::Online(..)
         ));
         assert!(matches!(app.server_choices(list(), false),
-            Update::Servers {rows, error: None} if rows.len() == 1));
+            Update::Servers {rows, error: None, ..} if rows.len() == 1));
         assert!(!PreferredServers::path(dir).exists());
     });
 }

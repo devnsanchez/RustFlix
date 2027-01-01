@@ -337,22 +337,19 @@ impl Transport<'_> {
                 skip_icon(c, x + dx, y, n < 0, ink);
             }
         }
-        if !self.options.live {
-            let offset = if self.seekable { 100. } else { 54. };
-            for (dx, action, glyph, title) in [
-                (
-                    -offset,
-                    Action::Previous,
-                    "\u{E892}",
-                    &self.options.previous_title,
-                ),
-                (offset, Action::Next, "\u{E893}", &self.options.next_title),
-            ] {
-                if title.is_some() {
-                    let (ink, _) =
-                        self.button(c, centered(x + dx, y, 38., 40.), action, Face::Quiet);
-                    c.text((x + dx, y), 5, 17., ICON, ink, glyph);
-                }
+        let offset = if self.seekable { 100. } else { 54. };
+        for (dx, action, glyph, title) in [
+            (
+                -offset,
+                Action::Previous,
+                "\u{E892}",
+                &self.options.previous_title,
+            ),
+            (offset, Action::Next, "\u{E893}", &self.options.next_title),
+        ] {
+            if title.is_some() {
+                let (ink, _) = self.button(c, centered(x + dx, y, 38., 40.), action, Face::Quiet);
+                c.text((x + dx, y), 5, 17., ICON, ink, glyph);
             }
         }
     }
@@ -1135,6 +1132,30 @@ mod tests {
             }
             assert!(ui.hits.iter().any(|h| h.action == Action::Download));
             ui.toggle_menu(Menu::Options);
+        }
+    }
+
+    #[test]
+    fn live_channel_controls_require_neighbors_and_do_not_offer_seeking() {
+        for zapping in [false, true] {
+            let options = PlaybackOptions {
+                live: true,
+                previous_title: zapping.then(|| "A".into()),
+                next_title: zapping.then(|| "C".into()),
+                ..Default::default()
+            };
+            let mut ui = controls(&options);
+            ui.seekable = false;
+            for width in [400., 720., 1280.] {
+                ui.draw(&mut Canvas::new(width, 420., 1.), 0);
+                for action in [Action::Previous, Action::Next] {
+                    assert_eq!(ui.hits.iter().any(|h| h.action == action), zapping);
+                }
+                assert!(!ui.hits.iter().any(|h| matches!(
+                    h.action,
+                    Action::Scrub | Action::Jump(_) | Action::Time | Action::Download
+                )));
+            }
         }
     }
 

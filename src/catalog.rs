@@ -309,6 +309,9 @@ impl Luma {
             ui,
             area(stage.left(), stage.top(), stage.width(), bar_height),
         );
+        if self.screen == Screen::Servers {
+            return;
+        }
         if self.screen == Screen::Library && self.view.mode == "recommendations" {
             self.schedule_recommendations(ui.ctx());
         }
@@ -1444,6 +1447,11 @@ impl Luma {
             self.episode_rows(ui, data, current);
             return;
         }
+        if self.view.mode == "tv" {
+            clipped(ui, header, "TV en direct", 24., true, FG, 1);
+            self.tv_ui(ui);
+            return;
+        }
         if self.view.mode == "watchlist" {
             let count = num(data, "total");
             let name = if count > 1 { "titres" } else { "titre" };
@@ -1583,7 +1591,7 @@ impl Luma {
         }
         if matches!(
             self.view.mode,
-            "tv" | "channels" | "guide" | "sessions" | "history" | "choose-list" | "playlist"
+            "tuners" | "channels" | "guide" | "sessions" | "history" | "choose-list" | "playlist"
         ) {
             self.extra_rows(ui, items);
         } else if items.is_empty() {

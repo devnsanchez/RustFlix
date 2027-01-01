@@ -94,6 +94,7 @@ fn view_for(action: &str, a: &Value) -> Result<View, String> {
         "recommendations" => ("recommendations", "Recommandations"),
         "playlists" => ("playlists", "Listes de lecture"),
         "tv" => ("tv", "TV en direct"),
+        "tuners" => ("tuners", "Tuners Plex"),
         "sessions" => ("sessions", "Activité"),
         "history" => ("history", "Historique"),
         "offline" => ("offline", "Téléchargements"),
@@ -139,7 +140,7 @@ fn view_for(action: &str, a: &Value) -> Result<View, String> {
         || (start != 0
             && matches!(
                 mode,
-                "season" | "home" | "tv" | "detail" | "file" | "recommendations"
+                "season" | "home" | "tv" | "tuners" | "detail" | "file" | "recommendations"
             ))
     {
         return Err("Décalage non valide pour cette vue.".into());
@@ -244,7 +245,10 @@ impl Luma {
         } else {
             &[]
         };
-        let navigation = if matches!(self.screen, Screen::Library | Screen::Settings) {
+        let picker = self.screen == Screen::Servers || self.tv_from_picker();
+        let navigation = if picker && !self.tv_restricted() {
+            vec![json!({"mode":"tv","id":"","title":"TV en direct"})]
+        } else if matches!(self.screen, Screen::Library | Screen::Settings) {
             catalog::navigation(&self.info, self.extra.local)
                 .map(|(mode, id, title, _)| json!({"mode":mode,"id":id,"title":title}))
                 .collect::<Vec<_>>()
@@ -264,7 +268,7 @@ impl Luma {
             "navigation":navigation,
             "watchlist":watchlist,
             "homeGrid":self.home_grid,"gridEditing":self.grid_editor.is_some(),
-            "server":self.info,"local":self.extra.local,"downloads":self.extra.root.is_some(),
+            "server":if picker { &Value::Null } else { &self.info },"local":self.extra.local,"downloads":self.extra.root.is_some(),
             "transfer":transfers.first(),"transfers":transfers,"queued":self.extra.downloads.waiting.len(),
             "checkingDownloads":self.extra.downloads.checking,"editing":self.extra.editing,"loading":self.loading,
             "view":{"mode":self.view.mode,"id":if self.view.mode == "person" { "" } else { &self.view.id },"term":self.view.term,"start":self.view.start,
@@ -588,6 +592,19 @@ impl Luma {
             return Err("Ouvrez d’abord le titre sur le serveur avec catalog.select.".into());
         }
         let id = value(a, "id");
+        if self.view.mode == "tv" {
+            let channel = crate::tv_channels::CHANNELS
+                .iter()
+                .enumerate()
+                .find(|(i, c)| match action {
+                    "player.live" => value(a, "number") == (i + 1).to_string(),
+                    "player.play" => id == c.id,
+                    _ => false,
+                })
+                .map(|(_, c)| c)
+                .ok_or("Chaîne inconnue.")?;
+            return self.play_tv(channel);
+        }
         match action {
             "player.play" => {
                 let item = self.item(id)?;
@@ -653,6 +670,14 @@ impl Luma {
     }
 
     fn pilot_navigate(&mut self, action: &str, a: &Value) -> Result<(), String> {
+        if self.screen == Screen::Servers
+            && action == "catalog.open"
+            && a["mode"] == "tv"
+            && !self.tv_restricted()
+        {
+            self.reset_catalog(view_for(action, a)?);
+            return Ok(());
+        }
         if !matches!(self.screen, Screen::Library | Screen::Settings) {
             return Err("Ouvrez d’abord une session.".into());
         }
@@ -666,7 +691,7 @@ impl Luma {
                     if self.extra.root.is_none() {
                         return Err(self.download_problem().into());
                     }
-                } else if self.server.is_none() {
+                } else if self.server.is_none() && (view.mode != "tv" || self.tv_restricted()) {
                     return Err("Serveur déconnecté.".into());
                 }
                 self.open(view, true);
@@ -729,6 +754,12 @@ impl Luma {
                 } else if matches!(self.view.mode, "watchlist" | "discover" | "plex-title") {
                     self.select_watchlist(id)?;
                 } else if self.view.mode == "tv" {
+                    let channel = crate::tv_channels::CHANNELS
+                        .iter()
+                        .find(|c| c.id == id)
+                        .ok_or("Chaîne inconnue.")?;
+                    self.play_tv(channel)?;
+                } else if self.view.mode == "tuners" {
                     self.open(View::new("channels", title(&item)).with_id(id), true);
                 } else if self.view.mode == "offline" {
                     self.open(View::new("file", title(&item)).with_id(id), true);
@@ -936,6 +967,63 @@ mod tests {
         io::{BufRead, BufReader, Write},
         net::TcpListener,
     };
+
+    #[test]
+    fn tv_from_server_picker_needs_no_dvr_and_keeps_server_choices() {
+        isolated(|app, ctx| {
+            app.screen = Screen::Servers;
+            app.choices = vec![json!({"name":"A"}), json!({"name":"B"})];
+            assert!(app.server.is_none());
+            app.pilot_request("catalog.open", &json!({"mode":"tv"}), ctx)
+                .unwrap();
+            assert!(app.tv_from_picker() && !app.loading && app.error.is_empty());
+            let state = app.status();
+            assert!(state["server"].is_null());
+            assert_eq!(rows(&state["navigation"]).len(), 1);
+            assert_eq!(state["navigation"][0]["mode"], "tv");
+            let page = app.pilot_request("catalog.page", &json!({}), ctx).unwrap();
+            assert_eq!(page["total"], crate::tv_channels::CHANNELS.len());
+            assert_eq!(page["items"][0]["id"], crate::tv_channels::CHANNELS[0].id);
+            assert_eq!(page["items"][0]["number"], "1");
+            assert!(!page.to_string().contains("https://"));
+            assert!(
+                app.pilot_request("catalog.open", &json!({"mode":"tuners"}), ctx)
+                    .is_err()
+            );
+            assert!(
+                app.pilot_request("player.live", &json!({"number":"0"}), ctx)
+                    .is_err()
+            );
+            app.pilot_request("catalog.refresh", &json!({}), ctx)
+                .unwrap();
+            assert_eq!(
+                app.pilot_request("catalog.page", &json!({}), ctx).unwrap(),
+                page
+            );
+            app.pilot_request("catalog.back", &json!({}), ctx).unwrap();
+            assert!(app.screen == Screen::Servers && app.data.is_null());
+            assert_eq!(app.choices.len(), 2);
+        });
+    }
+
+    #[test]
+    fn restricted_profile_cannot_start_free_tv_or_enter_it_from_the_picker() {
+        isolated(|app, ctx| {
+            app.screen = Screen::Servers;
+            app.info = json!({"profileRestricted":true});
+            assert!(
+                app.pilot_request("catalog.open", &json!({"mode":"tv"}), ctx)
+                    .is_err()
+            );
+            app.reset_catalog(View::new("tv", "TV en direct"));
+            assert!(rows(&app.data["items"]).is_empty());
+            assert!(
+                app.pilot_request("player.live", &json!({"number":"1"}), ctx)
+                    .is_err()
+            );
+            assert!(app.playing.is_empty());
+        });
+    }
 
     // No eframe application, playback, Windows credentials, or real library.
     fn isolated(run: impl FnOnce(&mut Luma, &Context)) {
