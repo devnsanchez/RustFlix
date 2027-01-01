@@ -124,6 +124,7 @@ impl Luma {
             Confirm::Logout(plan) => {
                 details=match plan {
                     Some(p)=>format!("Ce profil et ce serveur sur ce PC uniquement. {} copie(s), {:.1} Mio, dont {} sans chiffrement. {} dossier(s) illisible(s) ou en attente de protection resteront en place. Les versions sur Plex sont conservées.",p.count(),p.bytes as f64/1048576.,p.legacy,p.skipped),
+                    None if self.extra.root.is_none()=>"Vous devrez associer votre compte Plex pour vous reconnecter.".to_owned(),
                     None=>"Les copies n’ont pas pu être vérifiées. La déconnexion les conservera sur ce PC.".to_owned(),
                 };
                 ("Se déconnecter ?", details.as_str())
@@ -166,7 +167,14 @@ impl Luma {
                 ui.horizontal_wrapped(|ui| {
                     no = action(ui, "Annuler");
                     if let Confirm::Logout(plan) = ask {
-                        alternate = action(ui, "Déconnecter et garder les copies");
+                        alternate = action(
+                            ui,
+                            if self.extra.root.is_none() {
+                                "Se déconnecter"
+                            } else {
+                                "Déconnecter et garder les copies"
+                            },
+                        );
                         if plan.as_ref().is_some_and(|p| p.count() > 0) {
                             yes = action(ui, "Déconnecter et supprimer ces copies");
                         }

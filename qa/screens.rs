@@ -721,3 +721,142 @@ fn narrow_season_preserves_search_and_correct_episode_time() {
         }
     }
 }
+
+#[test]
+fn home_spotlight_follows_the_selected_item_and_resets_after_refresh() {
+    let ctx = Context::default();
+    let mut app = sample(&ctx);
+    let mut data = (*app.data).clone();
+    let movie = data["recentMovies"]["items"][0].clone();
+    data["resume"]["items"].as_array_mut().unwrap().push(movie);
+    app.data = Arc::new(data);
+    for width in [820., 1000., 1280., 1920.] {
+        let input = RawInput {
+            screen_rect: Some(area(0., 0., width, 715.)),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                ui.data_mut(|d| {
+                    d.insert_temp(ui.make_persistent_id(("spotlight", app.serial)), 1usize)
+                });
+                app.home_ui(ui, &app.data.clone());
+                let rect = |id| ctx.read_response(id).unwrap().rect;
+                let next = rect(ui.make_persistent_id(("spotlight", true)));
+                let prev = rect(ui.make_persistent_id(("spotlight", false)));
+                assert!(prev.right() < next.left() && next.right() <= width);
+                assert!(
+                    ctx.read_response(ui.make_persistent_id("resume-season"))
+                        .is_none()
+                );
+                let a = rect(ui.make_persistent_id(("play-resume", "22", 0usize)));
+                let b = rect(ui.make_persistent_id(("play-resume", "1", 1usize)));
+                assert!(a.right() < b.left() && b.right() <= width && a.top() > next.bottom());
+            });
+        });
+        app.serial += 1;
+        let home = sized_layout(&ctx, &mut app, width, 715.);
+        visible(&home, "Reprendre à 15:41");
+        visible(&home, "Voir la saison");
+        visible(&home, "30 min restantes");
+        visible(&home, "1 / 2");
+    }
+}
+
+#[test]
+fn empty_home_and_failed_pages_offer_recovery_without_an_account() {
+    let ctx = Context::default();
+    let mut app = sample(&ctx);
+    app.data = Arc::new(json!({}));
+    let empty = sized_layout(&ctx, &mut app, 820., 566.);
+    visible(&empty, "Explorer mes bibliothèques");
+    visible(&empty, "Films");
+    app.info["sections"] = json!([]);
+    let no_access = sized_layout(&ctx, &mut app, 820., 566.);
+    visible(&no_access, "Changer de profil");
+    visible(&no_access, "Changer de serveur");
+    app.view = View::new("section", "Séries");
+    app.view.term = "unwatched".into();
+    let filtered = sized_layout(&ctx, &mut app, 820., 566.);
+    visible(&filtered, "Afficher tous les titres");
+    app.data = Arc::new(Value::Null);
+    app.error = "Serveur indisponible".into();
+    let error = sized_layout(&ctx, &mut app, 820., 566.);
+    visible(&error, "Serveur indisponible");
+    visible(&error, "Réessayer");
+}
+
+#[test]
+fn browse_and_profile_menus_fit_small_windows_with_restricted_libraries() {
+    for width in [820., 1280.] {
+        for browse in [true, false] {
+            let ctx = Context::default();
+            let mut app = sample(&ctx);
+            app.info["profileRestricted"] = true.into();
+            app.info["sections"] = Value::Array((1..=35).map(|id|json!({
+                "id":id.to_string(), "title":format!("Médiathèque {id} {}", "Très long ".repeat(20)), "kind":"movie"
+            })).collect());
+            let mut labels = Vec::new();
+            for frame in 0..4 {
+                let input = RawInput {
+                    screen_rect: Some(area(0., 0., width, 566.)),
+                    time: Some(frame as f64),
+                    ..Default::default()
+                };
+                let out = ctx.run(input, |ctx| {
+                    CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                        let id = if browse {
+                            ui.make_persistent_id(("navigation", "browse"))
+                                .with("sections")
+                        } else {
+                            ui.make_persistent_id("Changer de profil").with("account")
+                        };
+                        ui.memory_mut(|m| m.open_popup(id));
+                        app.top(ui, area(0., 0., width, app.bar_height(width)));
+                    });
+                });
+                labels = out
+                    .shapes
+                    .into_iter()
+                    .filter_map(|s| {
+                        let Shape::Text(text) = s.shape else {
+                            return None;
+                        };
+                        let rect = Rect::from_min_size(text.pos, text.galley.size());
+                        s.clip_rect
+                            .contains(rect.center())
+                            .then(|| (text.galley.text().to_owned(), rect))
+                    })
+                    .collect();
+            }
+            for title in if browse {
+                &[
+                    "Bibliothèques",
+                    "Accès rapides",
+                    "Continuer à regarder",
+                    "Listes de lecture",
+                    "Historique",
+                    "TV en direct",
+                    "Changer de serveur",
+                ][..]
+            } else {
+                &[
+                    "Profil restreint",
+                    "Changer de profil",
+                    "Changer de serveur",
+                    "Réglages",
+                ][..]
+            } {
+                let rect = visible(&labels, title);
+                assert!(
+                    area(0., 0., width, 566.).contains_rect(rect),
+                    "{title} {rect:?}"
+                );
+            }
+            assert!(!labels.iter().any(|(title, _)| matches!(
+                title.as_str(),
+                "Activité du serveur" | "Recommandations"
+            )));
+        }
+    }
+}

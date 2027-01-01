@@ -3,23 +3,23 @@ use eframe::egui::{
     epaint::{Mesh, text::LayoutJob},
     *,
 };
-pub const BG: Color32 = Color32::from_rgb(17, 20, 25);
+pub const BG: Color32 = Color32::from_rgb(14, 15, 20);
 pub const BAR: Color32 = BG;
-pub const LINE: Color32 = Color32::from_rgb(48, 55, 64);
-pub const PANEL: Color32 = Color32::from_rgb(25, 29, 35);
-pub const HOVER: Color32 = Color32::from_rgb(36, 42, 50);
-pub const FG: Color32 = Color32::from_rgb(242, 245, 248);
-pub const DIM: Color32 = Color32::from_rgb(170, 181, 194);
-pub const FOCUS: Color32 = Color32::from_rgb(200, 229, 255);
-pub const BORDER: Color32 = Color32::from_rgb(135, 149, 165);
-pub const SELECTED: Color32 = Color32::from_rgb(40, 50, 60);
-const OUTLINE: Color32 = Color32::from_rgb(81, 95, 110);
-const PRESSED: Color32 = Color32::from_rgb(115, 177, 229);
+pub const LINE: Color32 = Color32::from_rgb(48, 49, 59);
+pub const PANEL: Color32 = Color32::from_rgb(26, 27, 35);
+pub const HOVER: Color32 = Color32::from_rgb(43, 44, 54);
+pub const FG: Color32 = Color32::from_rgb(248, 248, 250);
+pub const DIM: Color32 = Color32::from_rgb(180, 181, 194);
+pub const FOCUS: Color32 = Color32::from_rgb(255, 202, 198);
+pub const BORDER: Color32 = Color32::from_rgb(144, 145, 159);
+pub const SELECTED: Color32 = Color32::from_rgb(64, 36, 44);
+const OUTLINE: Color32 = Color32::from_rgb(76, 77, 91);
+const PRESSED: Color32 = Color32::from_rgb(237, 96, 95);
 const BRAND_RED: Color32 = Color32::from_rgb(242, 21, 37);
-pub const ACCENT: Color32 = Color32::from_rgb(146, 200, 246);
-pub const ON_ACCENT: Color32 = Color32::from_rgb(16, 27, 37);
-pub const PALE: Color32 = Color32::from_rgb(220, 227, 235);
-pub const ERROR: Color32 = Color32::from_rgb(255, 157, 159);
+pub const ACCENT: Color32 = Color32::from_rgb(255, 119, 112);
+pub const ON_ACCENT: Color32 = Color32::from_rgb(33, 12, 17);
+pub const PALE: Color32 = Color32::from_rgb(224, 224, 232);
+pub const ERROR: Color32 = Color32::from_rgb(255, 182, 152);
 pub const DOWNLOAD: &str = "\u{E896}";
 pub const PHOTO: &str = "\u{EB9F}";
 pub const PLAY: &str = "\u{E768}";
@@ -77,6 +77,7 @@ pub fn install(ctx: &Context) {
     for (name, file) in [
         ("body", "segoeui.ttf"),
         ("bold", "segoeuib.ttf"),
+        ("medium", "seguisb.ttf"),
         ("brand", "ariblk.ttf"),
         ("icons", "segmdl2.ttf"),
     ] {
@@ -122,11 +123,13 @@ pub fn install(ctx: &Context) {
     ] {
         state.corner_radius = CornerRadius::same(6);
     }
-    visuals.window_corner_radius = CornerRadius::same(10);
+    visuals.window_corner_radius = CornerRadius::same(12);
+    visuals.menu_corner_radius = CornerRadius::same(12);
     ctx.set_theme(Theme::Dark);
     ctx.set_visuals(visuals);
     ctx.style_mut(|s| {
-        s.animation_time = 0.12;
+        s.animation_time = 0.16;
+        s.spacing.menu_margin = Margin::same(10);
         s.spacing.item_spacing = vec2(8., 8.);
         s.text_styles
             .insert(TextStyle::Body, FontId::proportional(14.));
@@ -144,6 +147,9 @@ pub fn font(size: f32, bold: bool) -> FontId {
             FontFamily::Proportional
         },
     )
+}
+pub fn medium(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("medium".into()))
 }
 pub fn icon(ui: &Ui, at: Pos2, symbol: &str, size: f32, color: Color32) {
     ui.painter().text(
@@ -349,7 +355,7 @@ pub fn button_response(
     } else {
         Stroke::new(1_f32, if active { ACCENT } else { OUTLINE })
     };
-    ui.painter().rect(rect, 7, fill, stroke, StrokeKind::Inside);
+    ui.painter().rect(rect, 9, fill, stroke, StrokeKind::Inside);
     // Keep the entire label legible on compact actions before resorting to an ellipsis.
     let width = (rect.width() - 14.).max(1.);
     let size = if rect.height() >= 45. { 16. } else { 14. };
@@ -465,8 +471,22 @@ mod tests {
     fn cinema_palette_keeps_text_and_controls_distinct() {
         assert_ne!(SELECTED, HOVER);
         assert_eq!(BAR, BG);
-        assert_eq!(BAR, Color32::from_rgb(17, 20, 25));
-        assert_eq!(ACCENT, Color32::from_rgb(146, 200, 246));
+        let contrast = |a: Color32, b: Color32| {
+            let lum = |c: Color32| {
+                let rgb = Rgba::from(c);
+                0.2126 * rgb.r() + 0.7152 * rgb.g() + 0.0722 * rgb.b()
+            };
+            (lum(a) + 0.05) / (lum(b) + 0.05)
+        };
+        for bg in [BG, PANEL, HOVER, SELECTED] {
+            for text in [ACCENT, FG, DIM, PALE, ERROR] {
+                assert!(contrast(text, bg) >= 4.5, "{text:?} on {bg:?}");
+            }
+            assert!(contrast(FOCUS, bg) >= 3.);
+        }
+        for bg in [ACCENT, PRESSED, FOCUS] {
+            assert!(contrast(bg, ON_ACCENT) >= 4.5);
+        }
         assert!(BG.r() < PANEL.r() && PANEL.r() < HOVER.r());
         assert!(FG.g() > DIM.g() && DIM.g() > HOVER.g() + 100);
         assert!(BRAND_RED.r() > 225 && BRAND_RED.g() < 45 && BRAND_RED.b() < 60);

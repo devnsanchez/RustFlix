@@ -2,17 +2,8 @@ use super::*;
 use crate::queue::{Queue, title};
 use home_grid::Block;
 
-fn check_luma_updates() -> bool {
-    let Some(mut assistant) = crate::update::command() else {
-        return false;
-    };
-    assistant
-        .output()
-        .ok()
-        .filter(|reply| reply.status.success())
-        .and_then(|reply| serde_json::from_slice::<Value>(&reply.stdout).ok())
-        .is_some_and(|reply| reply["opened"] == true)
-}
+#[path = "catalog/settings.rs"]
+mod settings;
 
 impl Block {
     fn items(self, data: &Value) -> &[Value] {
@@ -77,6 +68,17 @@ pub(super) fn season_view(episode: &Value) -> View {
         format!("{show} — {season}")
     };
     View::new("season", name).with_id(value(episode, "seasonId"))
+}
+
+fn remaining_time(item: &Value) -> String {
+    let ms = num(item, "duration").saturating_sub(num(item, "offset"));
+    let minutes = ms.div_ceil(60_000);
+    match minutes {
+        0 => String::new(),
+        1 => "1 min restante".to_owned(),
+        2..60 => format!("{minutes} min restantes"),
+        _ => format!("Reste {} h {:02}", minutes / 60, minutes % 60),
+    }
 }
 
 fn in_progress(item: &Value) -> bool {
@@ -262,6 +264,9 @@ pub(super) fn nav_row(ui: &mut Ui, key: &str, symbol: &str, title: &str, active:
     response.widget_info(|| {
         WidgetInfo::selected(WidgetType::SelectableLabel, ui.is_enabled(), active, title)
     });
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
     let over = response.hovered() || response.has_focus();
     let color = if active {
         ACCENT
@@ -282,7 +287,7 @@ pub(super) fn nav_row(ui: &mut Ui, key: &str, symbol: &str, title: &str, active:
         title,
         14.,
         active,
-        if active { FG } else { color },
+        FG,
         1,
     );
     response.on_hover_text(title).clicked()
@@ -318,13 +323,20 @@ impl Luma {
             ui.painter().rect_filled(banner, 8, PANEL);
             clipped(
                 ui,
-                banner.shrink2(vec2(16., 6.)).translate(vec2(-1., 0.)),
+                banner
+                    .shrink2(vec2(16., 6.))
+                    .with_max_x(banner.right() - 54.),
                 &self.error,
                 14.,
                 false,
                 ERROR,
                 2,
             );
+            let close =
+                Rect::from_center_size(banner.right_center() - vec2(27., 0.), Vec2::splat(36.));
+            if tool(ui, close, "Masquer le message", "\u{E711}") {
+                self.error.clear();
+            }
         }
         let downloads = self.screen == Screen::Library && self.view.mode == "offline";
         let mut bottom = 0.;
@@ -374,16 +386,51 @@ impl Luma {
                 false,
                 DIM,
             );
+            if !downloads && content.height() >= 206. {
+                let (cols, width) = card_dimensions(content.width(), None);
+                for i in 0..cols {
+                    let x = content.left() + 30. + i as f32 * (width + CARD_GAP);
+                    let height = (width * 1.47).min(content.height() - 113.);
+                    let poster = area(x, content.top() + 76., width, height);
+                    pane.painter().rect_filled(poster, 8, PANEL);
+                    pane.painter().rect_filled(
+                        area(x, poster.bottom() + 10., width * 0.67, 11.),
+                        4,
+                        PANEL,
+                    );
+                }
+            }
         } else if self.data.is_null() {
+            label(
+                &pane,
+                content.left_top() + vec2(32., 40.),
+                "Impossible d’afficher cette page",
+                20.,
+                true,
+                FG,
+            );
             if button(
                 &mut pane,
-                area(content.left() + 32., content.top() + 24., 155., 42.),
+                area(content.left() + 32., content.top() + 73., 155., 42.),
                 "again",
                 "Réessayer",
                 REFRESH,
-                false,
+                true,
             ) {
                 self.refresh();
+            }
+            if self.view.mode != "home"
+                && !self.extra.local
+                && button(
+                    &mut pane,
+                    area(content.left() + 199., content.top() + 73., 147., 42.),
+                    "error-home",
+                    "Accueil",
+                    HOME,
+                    false,
+                )
+            {
+                self.open(View::new("home", "Accueil"), false);
             }
         } else {
             let data = self.data.clone();
@@ -430,224 +477,6 @@ impl Luma {
             }
         }
         self.notifications(ui, stage);
-    }
-
-    fn settings_ui(&mut self, ui: &mut Ui, r: Rect) {
-        ScrollArea::vertical()
-            .id_salt("settings")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                Frame::NONE.inner_margin(Margin::same(30)).show(ui, |ui| {
-                    ui.set_width((r.width() - 72.).min(700.));
-                    self.preferences(ui);
-                });
-            });
-    }
-
-    fn preferences(&mut self, ui: &mut Ui) {
-        ui.spacing_mut().interact_size.y = 25.;
-        ui.style_mut()
-            .text_styles
-            .insert(TextStyle::Button, font(15., false));
-        ui.style_mut().visuals.widgets.inactive.weak_bg_fill = PANEL;
-        ui.label(RichText::new("Réglages").font(font(34., true)));
-        ui.add_space(12.);
-        let heading = |ui: &mut Ui, text: &str| {
-            ui.label(RichText::new(text).font(font(16., true)).color(FG));
-        };
-        if !self.extra.local {
-            heading(ui, "Autres vues");
-            ui.horizontal_wrapped(|ui| {
-                for (mode, name, visible) in [
-                    ("playlists", "Listes de lecture", true),
-                    ("tv", "TV en direct", true),
-                    (
-                        "sessions",
-                        "Activité",
-                        self.server.as_ref().is_some_and(|s| s.owned),
-                    ),
-                    ("resume", "Reprendre", true),
-                ] {
-                    if visible
-                        && ui
-                            .add(Button::new(name).min_size(vec2(115., 36.)).corner_radius(8))
-                            .clicked()
-                    {
-                        self.open(View::new(mode, name), true);
-                    }
-                }
-            });
-            ui.add_space(16.);
-        }
-        heading(ui, "Lecture");
-        let mut hw = !self.settings.software_decoding;
-        let mut dialogue_stereo = !self.settings.native_audio;
-        let mut changed = false;
-        for (setting, text) in [
-            (&mut hw, "Décodage matériel si disponible"),
-            (&mut self.settings.fullscreen, "Ouvrir en plein écran"),
-            (
-                &mut self.settings.skip_intro,
-                "Passer les introductions signalées par Plex en lecture directe",
-            ),
-            (
-                &mut self.settings.original_audio,
-                "Privilégier la version originale au lieu du français",
-            ),
-            (
-                &mut self.settings.no_subtitles,
-                "Désactiver les sous-titres au démarrage",
-            ),
-        ] {
-            changed |= ui.checkbox(setting, text).changed();
-        }
-        self.settings.software_decoding = !hw;
-        ui.add_space(14.);
-        heading(ui, "Son");
-        changed |= ui
-            .checkbox(&mut dialogue_stereo, "Stéréo avec dialogues renforcés")
-            .changed();
-        self.settings.native_audio = !dialogue_stereo;
-        ui.label(
-            RichText::new(
-                "Sur les pistes 5.1 et 7.1, les voix du canal central passent à gauche et à droite. Décochez cette option pour utiliser les enceintes de votre home cinéma.",
-            )
-            .color(DIM),
-        );
-        ui.add_space(14.);
-        heading(ui, "Mémoire");
-        changed |= ui
-            .checkbox(
-                &mut self.settings.small_cache,
-                "Réduire les mémoires tampons",
-            )
-            .changed();
-        let ahead = crate::player::ReadAhead::distant(self.settings.small_cache);
-        let cache = if self.settings.small_cache { 16 } else { 32 };
-        let used = format!("{:.1}", self.art.size_mib()).replace('.', ",");
-        let info = format!(
-            "À distance, le lecteur peut prendre jusqu’à {} s d’avance dans la limite de {} Mio. Affiches : {used} Mio utilisés sur {cache} Mio.",
-            ahead.seconds, ahead.mib
-        );
-        ui.label(RichText::new(info).color(DIM));
-        let hint = if self.settings.small_cache {
-            "En cas de coupures, décochez cette option pour augmenter la réserve dès la prochaine lecture."
-        } else {
-            "Si les coupures persistent, essayez un débit plus faible sur la fiche du titre."
-        };
-        ui.label(RichText::new(hint).size(14.).color(DIM));
-        if changed {
-            let result = serde_json::to_vec_pretty(&self.settings)
-                .map_err(std::io::Error::other)
-                .and_then(|bytes| std::fs::write(&self.prefs, bytes));
-            if result.is_err() {
-                self.error = "Impossible d’enregistrer les réglages.".into();
-            }
-        }
-        ui.add_space(14.);
-        heading(ui, "Windows");
-        self.windows.preferences(ui);
-        ui.add_space(14.);
-        heading(ui, "Compte et serveur");
-        if self.server.is_some() && !self.extra.local {
-            let mut enabled = self.info["serverRemembered"] == true;
-            if ui
-                .add_enabled(
-                    !self.busy,
-                    Checkbox::new(&mut enabled, "Ouvrir ce serveur au démarrage"),
-                )
-                .changed()
-            {
-                self.set_server_preference(enabled);
-            }
-        }
-        if self.info["profileRemembered"] == true {
-            ui.label(RichText::new(
-                "Connexion automatique activée. Pour redemander le PIN, choisissez « Changer de profil ».",
-            ).color(DIM));
-        }
-        ui.add_enabled_ui(self.playing.is_empty(), |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for (text, job) in [
-                    ("Changer de profil", Job::Profiles),
-                    ("Changer de serveur", Job::Servers),
-                    ("Déconnexion", Job::Logout),
-                ] {
-                    let b = Button::new(text).min_size(vec2(141., 36.)).corner_radius(8);
-                    if self.extra.local && !matches!(job, Job::Logout) {
-                        continue;
-                    }
-                    if ui.add(b).clicked() {
-                        if matches!(job, Job::Logout) && let Some(root)=self.extra.root.clone(){
-                            if self.extra.editing || self.extra.downloads.busy() {
-                                self.error="Terminez les opérations et les téléchargements avant de vous déconnecter.".into();
-                            } else {
-                                self.submit(Job::InspectCopies(root,self.serial));
-                            }
-                        } else {self.leave(job);}
-                    }
-                }
-            });
-        });
-        if !self.playing.is_empty() {
-            ui.label("Arrêtez la lecture pour changer de profil ou de serveur.");
-        }
-        let download_note = if self.extra.local {
-            "Seules les copies et positions de lecture locales sont utilisées."
-        } else if self.info["profileProtected"] == true && self.extra.root.is_some() {
-            "Ce profil exige une vérification en ligne. Les nouveaux médias sont protégés par votre compte Windows. Les anciens restent en clair."
-        } else if self.extra.root.is_some() {
-            "Les nouvelles copies sont protégées par votre compte Windows. Les anciennes restent en clair. La déconnexion permet de choisir les copies à conserver."
-        } else {
-            self.download_problem()
-        };
-        ui.label(RichText::new(download_note).size(14.).color(DIM));
-        ui.add_space(16.);
-        let keys = "Espace   Pause     •     F   Plein écran     •     J   Sous-titres     •     Q   Arrêt";
-        ui.label(RichText::new(keys).color(DIM).size(14.));
-        let version = concat!(
-            "RustFlix ",
-            env!("CARGO_PKG_VERSION"),
-            "   ·   Client natif Windows"
-        );
-        ui.label(RichText::new(version).color(DIM).size(13.));
-        ui.add_space(8.);
-        let id = ui.make_persistent_id("luma_update");
-        let pending = ui.data(|d| d.get_temp::<bool>(id));
-        if ui
-            .add_enabled(
-                pending != Some(true),
-                Button::new(if pending == Some(true) {
-                    "Vérification…"
-                } else {
-                    "Mettre à jour"
-                })
-                .min_size(vec2(160., 36.))
-                .corner_radius(6),
-            )
-            .clicked()
-        {
-            ui.data_mut(|d| d.insert_temp(id, true));
-            let ctx = ui.ctx().clone();
-            std::thread::spawn(move || {
-                let opened = check_luma_updates();
-                ctx.data_mut(|d| {
-                    if opened {
-                        d.remove::<bool>(id);
-                    } else {
-                        d.insert_temp(id, false);
-                    }
-                });
-                ctx.request_repaint();
-            });
-        }
-        if pending == Some(false) {
-            ui.label("Assistant indisponible. Installez RustApps ou téléchargez la mise à jour.");
-            ui.hyperlink_to(
-                "Télécharger RustFlix",
-                "https://github.com/devnsanchez/RustFlix/releases/latest",
-            );
-        }
     }
 
     pub(super) fn start_queue(&mut self, queue: Queue) {
@@ -731,11 +560,19 @@ impl Luma {
             };
             let text_width = text.width();
             let size = (width * 0.050).clamp(32., 66.).min(height * 0.15);
+            let name_width = ui
+                .painter()
+                .layout_no_wrap(name.into(), font(size, true), FG)
+                .size()
+                .x;
+            let title_size = (size * (text_width / name_width.max(1.)).min(1.)).max(size * 0.68);
             label(
                 ui,
                 pos2(x, y),
                 if resume {
-                    "REPRENDRE LA LECTURE"
+                    "En cours"
+                } else if !details && m["kind"] == "episode" {
+                    "Prochain épisode"
                 } else if details {
                     "Dans ma bibliothèque"
                 } else {
@@ -749,7 +586,7 @@ impl Luma {
                 ui,
                 area(x, y + 15., text_width, size * 1.35),
                 name,
-                size,
+                title_size,
                 true,
                 FG,
                 1,
@@ -780,11 +617,20 @@ impl Luma {
             );
             let buttons = r.bottom() - if details { 78. } else { 82. };
             if resume && !details {
-                progress_track(
+                let track = area(
+                    x,
+                    buttons + 65.,
+                    (text_width - 160.).min(274.),
+                    PROGRESS_HEIGHT,
+                );
+                progress_track(ui, track, offset as f32 / num(m, "duration") as f32, HOVER);
+                label(
                     ui,
-                    area(x, buttons + 61., text_width.min(345.), 4.),
-                    offset as f32 / num(m, "duration") as f32,
-                    HOVER,
+                    track.right_center() + vec2(14., 0.),
+                    &remaining_time(m),
+                    13.,
+                    false,
+                    PALE,
                 );
             }
             clipped(
@@ -799,7 +645,7 @@ impl Luma {
                 16.,
                 false,
                 PALE,
-                if height < 350. { 2 } else { 3 },
+                ((buttons - info_y - 43.) / 22.).floor().clamp(1., 3.) as usize,
             );
             if !details && m["kind"] == "show" {
                 if button(
@@ -1032,37 +878,117 @@ impl Luma {
         }
     }
 
-    fn home_ui(&mut self, ui: &mut Ui, data: &Value) {
+    fn spotlight(&mut self, ui: &mut Ui, items: &[Value]) {
+        // A refresh (or profile change) starts again at Plex's first suggestion.
+        let key = ui.make_persistent_id(("spotlight", self.serial));
+        let index = ui.data(|d| d.get_temp::<usize>(key)).unwrap_or_default();
+        let index = if index < items.len() { index } else { 0 };
+        let Some(item) = items.get(index) else { return };
+        let top = ui.next_widget_position();
+        let right = top.x + ui.available_width() - 30.;
+        self.feature(ui, item, false);
+        if items.len() < 2 {
+            return;
+        }
+        let panel = area(right - 154., top.y + 22., 154., 44.);
+        if !ui.is_rect_visible(panel) {
+            return;
+        }
+        ui.painter()
+            .rect_filled(panel, 12, Color32::from_black_alpha(186));
+        ui.painter().text(
+            panel.center(),
+            Align2::CENTER_CENTER,
+            format!("{} / {}", index + 1, items.len()),
+            medium(14.),
+            FG,
+        );
+        for (next, glyph, hint, x) in [
+            (false, "\u{E76B}", "Titre précédent", panel.left() + 2.),
+            (true, "\u{E76C}", "Titre suivant", panel.right() - 42.),
+        ] {
+            if tool_with_id(
+                ui,
+                area(x, panel.top() + 2., 40., 40.),
+                hint,
+                glyph,
+                ("spotlight", next),
+            ) {
+                let new_index = if next {
+                    (index + 1) % items.len()
+                } else {
+                    index.checked_sub(1).unwrap_or(items.len() - 1)
+                };
+                ui.data_mut(|d| d.insert_temp(key, new_index));
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+
+    pub(super) fn home_ui(&mut self, ui: &mut Ui, data: &Value) {
         let width = ui.available_width();
         let available = |b: Block| !b.items(data).is_empty();
         // A new profile has no resume entry. Feature the latest title
         // without inserting an extra block into a customised grid.
-        if width >= 700.
-            && self.home_grid == HomeGrid::default()
-            && !available(Block::Banner)
-            && let Some(item) = Block::RecentMovies
-                .items(data)
-                .first()
-                .or_else(|| Block::RecentShows.items(data).first())
-        {
-            self.feature(ui, item, false);
+        if width >= 700. && self.home_grid == HomeGrid::default() && !available(Block::Banner) {
+            let recent = if available(Block::RecentMovies) {
+                Block::RecentMovies
+            } else {
+                Block::RecentShows
+            };
+            self.spotlight(ui, recent.items(data));
         }
         let mut lines = self
             .home_grid
             .visible_rows(width >= 900., available)
             .peekable();
         if lines.peek().is_none() {
-            ui.add_space(35.);
-            ui.horizontal(|ui| {
-                ui.add_space(30.);
-                ui.label(
-                    RichText::new(if rows(&self.info["sections"]).is_empty() {
-                        "Aucune bibliothèque accessible pour ce profil."
-                    } else {
-                        "Aucun ajout récent. Choisissez une bibliothèque dans le menu."
-                    })
-                    .color(DIM),
-                );
+            Frame::NONE.inner_margin(Margin::same(32)).show(ui, |ui| {
+                let libraries = rows(&self.info["sections"]);
+                if libraries.is_empty() {
+                    ui.label(RichText::new("Aucune bibliothèque accessible").font(font(24., true)));
+                    ui.label(
+                        RichText::new(
+                            "Vérifiez les droits de ce profil ou choisissez un autre serveur.",
+                        )
+                        .color(DIM),
+                    );
+                    ui.add_space(12.);
+                    ui.horizontal_wrapped(|ui| {
+                        for (title, job) in [
+                            ("Changer de serveur", Job::Servers),
+                            ("Changer de profil", Job::Profiles),
+                        ] {
+                            if ui
+                                .add(Button::new(title).min_size(vec2(174., 40.)))
+                                .clicked()
+                            {
+                                self.leave(job);
+                            }
+                        }
+                    });
+                } else {
+                    ui.label(RichText::new("Explorer mes bibliothèques").font(font(24., true)));
+                    ui.label(
+                        RichText::new(
+                            "Aucun ajout récent. Ouvrez une bibliothèque pour choisir un titre.",
+                        )
+                        .color(DIM),
+                    );
+                    ui.add_space(12.);
+                    ui.set_max_width(ui.available_width().min(560.));
+                    let mut next = None;
+                    for section in libraries {
+                        let name = value(section, "title");
+                        let id = value(section, "id");
+                        if nav_row(ui, id, media_icon(value(section, "kind")), name, false) {
+                            next = Some(View::new("section", name).with_id(id));
+                        }
+                    }
+                    if let Some(view) = next {
+                        self.open(view, true);
+                    }
+                }
             });
         }
         for line in lines {
@@ -1095,7 +1021,7 @@ impl Luma {
         let (mode, index) = match block {
             Block::Banner => {
                 if !half && ui.available_width() >= 700. {
-                    self.feature(ui, &items[0], false);
+                    self.spotlight(ui, items);
                 } else {
                     self.resume_banner(ui, &items[0], half);
                 }
@@ -1596,6 +1522,7 @@ impl Luma {
             let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 53.), Sense::hover());
             let mut x = line.left() + 30.;
             for (id, name, w) in [
+                ("", "Tous", 61.),
                 ("title", "Titre", 66.),
                 ("recent", "Récents", 84.),
                 ("rating", "Note", 64.),
@@ -1660,10 +1587,10 @@ impl Luma {
         ) {
             self.extra_rows(ui, items);
         } else if items.is_empty() {
-            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 70.), Sense::hover());
-            label(
+            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 76.), Sense::hover());
+            clipped(
                 ui,
-                r.left_center() + vec2(30., 0.),
+                r.shrink2(vec2(30., 8.)),
                 if self.view.mode == "watchlist" && num(data, "total") == 0 {
                     "Votre Watchlist est vide. Cherchez un film ou une série dans « Tout Plex »."
                 } else if self.view.mode == "discover"
@@ -1678,7 +1605,25 @@ impl Luma {
                 17.,
                 false,
                 DIM,
+                2,
             );
+            if self.view.mode == "section" && !self.view.term.is_empty() {
+                let (row, _) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), 46.), Sense::hover());
+                if button(
+                    ui,
+                    area(row.left() + 30., row.top(), 202., 40.),
+                    "clear-sort",
+                    "Afficher tous les titres",
+                    GRID,
+                    false,
+                ) {
+                    self.view.term.clear();
+                    self.view.start = 0;
+                    self.refresh();
+                    return;
+                }
+            }
         } else {
             self.cards(ui, items, None);
         }
@@ -1781,13 +1726,30 @@ impl Luma {
                 if !ui.is_rect_visible(r.with_max_y(r.bottom() + footer)) {
                     continue;
                 }
+                let quick_play = wide
+                    && matches!(value(m, "kind"), "movie" | "episode" | "track")
+                    && !value(m, "id").is_empty();
+                let caption_width = if quick_play { cw - 47. } else { cw };
                 let click = ui
                     .interact(
-                        area(r.left(), r.top(), cw, ch + 54.),
+                        area(
+                            r.left(),
+                            r.top(),
+                            cw,
+                            if quick_play { ch } else { ch + 54. },
+                        ),
                         response.id.with(i),
                         Sense::click(),
                     )
                     .on_hover_cursor(CursorIcon::PointingHand);
+                let caption = quick_play.then(|| {
+                    ui.interact(
+                        area(r.left(), r.bottom(), caption_width, 54.),
+                        response.id.with(("caption", i)),
+                        Sense::click() - Sense::focusable_noninteractive(),
+                    )
+                    .on_hover_cursor(CursorIcon::PointingHand)
+                });
                 let action = card_action(value(m, "kind"), plex);
                 click.widget_info(|| {
                     WidgetInfo::labeled(
@@ -1827,13 +1789,27 @@ impl Luma {
                         );
                 }
                 progress(ui, r, m);
-                let over = click.hovered() || click.has_focus();
+                let over = click.hovered()
+                    || click.has_focus()
+                    || caption.as_ref().is_some_and(Response::hovered);
+                if quick_play {
+                    let rect = area(r.right() - 40., r.bottom() + 6., 40., 40.);
+                    let hint = if in_progress(m) {
+                        format!("Reprendre {} à {}", title(m), clock(num(m, "offset")))
+                    } else {
+                        format!("Lire {}", title(m))
+                    };
+                    ui.painter().circle_filled(rect.center(), 18., PANEL);
+                    if tool_with_id(ui, rect, &hint, PLAY, ("play-resume", value(m, "id"), i)) {
+                        self.launch(m, false);
+                    }
+                }
                 if over {
                     poster_action(ui, r, action, click.is_pointer_button_down_on());
                 }
                 clipped(
                     ui,
-                    area(r.left(), r.bottom() + 6., cw, 23.),
+                    area(r.left(), r.bottom() + 6., caption_width, 23.),
                     if wide && !value(m, "show").is_empty() {
                         value(m, "show")
                     } else {
@@ -1844,10 +1820,17 @@ impl Luma {
                     if over { ACCENT } else { FG },
                     1,
                 );
+                let mut metadata = subtitle(m);
+                if wide && in_progress(m) {
+                    if !metadata.is_empty() {
+                        metadata.push_str("  ·  ");
+                    }
+                    metadata.push_str(&remaining_time(m));
+                }
                 clipped(
                     ui,
-                    area(r.left(), r.bottom() + 29., cw, 19.),
-                    &subtitle(m),
+                    area(r.left(), r.bottom() + 29., caption_width, 19.),
+                    &metadata,
                     13.,
                     false,
                     DIM,
@@ -1859,6 +1842,7 @@ impl Luma {
                         ui.label(format!("{action} · {}", title(m)));
                     })
                     .clicked()
+                    || caption.is_some_and(|c| c.clicked())
                 {
                     if discover {
                         self.show_discover_item(m);

@@ -136,6 +136,7 @@ enum Action {
     Pick(usize),
     Adjust(Setting, i8),
     Page(i32),
+    DismissMenu,
     Panel,
     Picture,
 }
@@ -244,7 +245,7 @@ impl<'a> Transport<'a> {
             menu: None,
             scroll: 0,
             focus: None,
-            rows: 1,
+            rows: 0,
             pending_click: None,
             pointer_events: 0,
             pointer_actions: 0,
@@ -297,24 +298,16 @@ impl<'a> Transport<'a> {
         self.hit().map_or(Action::Picture, |h| h.action)
     }
 
-    fn selected(&self, menu: Menu) -> usize {
+    fn selected(&self, menu: Menu) -> Option<usize> {
         match menu {
-            Menu::Speed => SPEEDS
-                .iter()
-                .position(|v| (v - self.speed).abs() < 0.001)
-                .unwrap_or(2),
+            Menu::Speed => SPEEDS.iter().position(|v| (v - self.speed).abs() < 0.001),
             Menu::Chapters => self
                 .info
                 .chapters
                 .partition_point(|c| c.start <= self.position)
-                .saturating_sub(1),
-            Menu::Captions => self.sub,
-            Menu::Audio => self
-                .info
-                .audio
-                .iter()
-                .position(|a| a.id == self.aid)
-                .unwrap_or(0),
+                .checked_sub(1),
+            Menu::Captions => (self.sub < self.count(menu)).then_some(self.sub),
+            Menu::Audio => self.info.audio.iter().position(|a| a.id == self.aid),
         }
     }
 
@@ -422,7 +415,9 @@ impl<'a> Transport<'a> {
             Action::Time => self.remaining = !self.remaining,
             Action::Menu(m) => {
                 self.menu = (self.menu != Some(m)).then_some(m);
-                self.scroll = self.selected(m).saturating_sub(1);
+                self.scroll = 0;
+                // The first layout will centre the selection using the actual panel height.
+                self.rows = 0;
             }
             Action::Pick(i) => self.pick(p, captions, i),
             Action::Picture => {
@@ -550,11 +545,10 @@ impl<'a> Transport<'a> {
                     if matches!(input, Key(_)) {
                         let i = self
                             .focus
-                            .unwrap_or_else(|| self.selected(menu))
-                            .saturating_add_signed(-(step as isize))
+                            .or_else(|| self.selected(menu))
+                            .map_or(0, |i| i.saturating_add_signed(-(step as isize)))
                             .min(count.saturating_sub(1));
                         self.focus = Some(i);
-                        self.scroll = self.scroll.min(i).max((i + 1).saturating_sub(self.rows));
                     } else {
                         self.scroll = self
                             .scroll
@@ -567,7 +561,9 @@ impl<'a> Transport<'a> {
                 return Outcome::Continue;
             }
             Enter => self.menu.map_or(Action::Play, |m| {
-                Action::Pick(self.focus.unwrap_or_else(|| self.selected(m)))
+                self.focus
+                    .or_else(|| self.selected(m))
+                    .map_or(Action::Panel, Action::Pick)
             }),
             Seek(by) => Action::Jump(by),
             Previous => Action::Previous,

@@ -8,7 +8,9 @@ fn tab(ui: &mut Ui, r: Rect, key: &str, text: &str, active: bool) -> Response {
     });
     let highlighted = response.hovered() || response.has_focus();
     if active {
-        selection(ui, r, true);
+        let line =
+            Rect::from_center_size(r.center_bottom() - vec2(0., 1.), vec2(r.width() - 24., 3.));
+        ui.painter().rect_filled(line, 2, ACCENT);
     } else if response.is_pointer_button_down_on() {
         ui.painter().rect_filled(r, 6, SELECTED);
     } else if highlighted {
@@ -23,19 +25,78 @@ fn tab(ui: &mut Ui, r: Rect, key: &str, text: &str, active: bool) -> Response {
         center,
         Align2::CENTER_CENTER,
         text,
-        font(14., active),
-        if active {
-            ACCENT
-        } else if highlighted {
-            FG
-        } else {
-            DIM
-        },
+        if active { font(14., true) } else { medium(14.) },
+        if active || highlighted { FG } else { DIM },
     );
     response
 }
 
+fn menu_heading(ui: &mut Ui, title: &str) {
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.), Sense::hover());
+    label(
+        ui,
+        row.left_center() + vec2(12., 0.),
+        title,
+        13.,
+        true,
+        ACCENT,
+    );
+}
+
+fn server_summary(ui: &mut Ui, info: &Value) {
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 56.), Sense::hover());
+    ui.painter().rect_filled(row, 8, BAR);
+    icon(ui, row.left_center() + vec2(24., 0.), SERVER, 19., ACCENT);
+    let server = value(info, "name");
+    let mode = value(info, "mode");
+    let line = area(row.left() + 46., row.top() + 6., row.width() - 57., 22.);
+    clipped(
+        ui,
+        line,
+        if server.is_empty() {
+            "Serveur Plex"
+        } else {
+            server
+        },
+        15.,
+        true,
+        FG,
+        1,
+    );
+    clipped(
+        ui,
+        line.translate(vec2(0., 21.)),
+        if mode.is_empty() {
+            "Serveur actuel"
+        } else {
+            mode
+        },
+        13.,
+        false,
+        DIM,
+        1,
+    );
+}
+
 impl Luma {
+    fn section_context(&self) -> &View {
+        std::iter::once(&self.view)
+            .chain(self.history.iter().rev())
+            .find(|v| {
+                !matches!(
+                    v.mode,
+                    "detail"
+                        | "children"
+                        | "season"
+                        | "person"
+                        | "plex-title"
+                        | "collections"
+                        | "collection"
+                )
+            })
+            .unwrap_or(&self.view)
+    }
+
     fn browse_menu(&mut self, ui: &mut Ui, r: Rect, active: bool) {
         let response = tab(ui, r, "browse", "Parcourir", active);
         let popup = response.id.with("sections");
@@ -45,59 +106,166 @@ impl Luma {
         let open = ui.memory(|m| m.is_popup_open(popup));
         icon(
             ui,
-            r.right_center() - vec2(12., 0.),
+            r.right_center() - vec2(14., 0.),
             if open { "\u{E70E}" } else { "\u{E70D}" },
             10.,
             if active || open { ACCENT } else { DIM },
         );
         let mut next = None;
+        let mut servers = false;
         popup_below_widget(
             ui,
             popup,
             &response,
-            PopupCloseBehavior::CloseOnClick,
+            PopupCloseBehavior::CloseOnClickOutside,
             |ui| {
-                ui.set_width(265.);
-                ui.style_mut().spacing.item_spacing.y = 3.;
-                let server = value(&self.info, "name");
-                if !server.is_empty() {
-                    ui.label(RichText::new("Changer de serveur").color(DIM).size(13.));
-                }
-                let title = if server.is_empty() {
-                    "Changer de serveur"
-                } else {
-                    server
-                };
-                if catalog::nav_row(ui, "choose", SERVER, title, false) {
-                    self.leave(Job::Servers);
-                    return;
-                }
-                ui.separator();
+                ui.set_width(466.);
+                ui.spacing_mut().item_spacing.y = 4.;
+                let max_h = (ui.ctx().screen_rect().bottom() - r.bottom() - 116.).max(95.);
                 ScrollArea::vertical()
-                    .max_height((ui.ctx().screen_rect().height() - 190.).max(100.))
+                    .id_salt("browse-content")
+                    .max_height(max_h)
                     .show(ui, |ui| {
-                        for (mode, id, name, symbol) in catalog::navigation(&self.info, false)
-                            .filter(|(mode, ..)| matches!(*mode, "section" | "history"))
-                            .chain([
-                                ("playlists", "", "Listes de lecture", LIST),
-                                ("tv", "", "TV en direct", SHOW),
-                            ])
-                        {
-                            if catalog::nav_row(
-                                ui,
-                                if id.is_empty() { mode } else { id },
-                                symbol,
-                                name,
-                                self.view.mode == mode && self.view.id == id,
-                            ) {
-                                next = Some(View::new(mode, name).with_id(id));
+                        ui.columns(2, |cols| {
+                            let libraries = &mut cols[0];
+                            menu_heading(libraries, "Bibliothèques");
+                            let mut sections = catalog::navigation(&self.info, false)
+                                .filter(|(mode, ..)| *mode == "section")
+                                .peekable();
+                            if sections.peek().is_none() {
+                                libraries.label(
+                                    RichText::new("Aucune bibliothèque accessible.").color(DIM),
+                                );
                             }
-                        }
+                            for (mode, id, name, symbol) in sections {
+                                if catalog::nav_row(
+                                    libraries,
+                                    id,
+                                    symbol,
+                                    name,
+                                    self.section_context().mode == mode
+                                        && self.section_context().id == id,
+                                ) {
+                                    next = Some(View::new(mode, name).with_id(id));
+                                }
+                            }
+                            let shortcuts = &mut cols[1];
+                            menu_heading(shortcuts, "Accès rapides");
+                            for (mode, title, symbol) in [
+                                ("resume", "Continuer à regarder", PLAY),
+                                ("history", "Historique", CLOCK),
+                                ("playlists", "Listes de lecture", LIST),
+                                ("tv", "TV en direct", SHOW),
+                                ("sessions", "Activité du serveur", SERVER),
+                            ] {
+                                if mode == "sessions"
+                                    && !self.server.as_ref().is_some_and(|s| s.owned)
+                                {
+                                    continue;
+                                }
+                                if catalog::nav_row(
+                                    shortcuts,
+                                    mode,
+                                    symbol,
+                                    title,
+                                    self.view.mode == mode,
+                                ) {
+                                    next = Some(View::new(mode, title));
+                                }
+                            }
+                        });
                     });
+                ui.separator();
+                ui.horizontal(|ui| {
+                    let (summary, _) = ui.allocate_exact_size(
+                        vec2(ui.available_width() - 198., 56.),
+                        Sense::hover(),
+                    );
+                    let mut info = ui.new_child(
+                        UiBuilder::new()
+                            .max_rect(summary)
+                            .layout(Layout::top_down(Align::Min)),
+                    );
+                    server_summary(&mut info, &self.info);
+                    servers = button(
+                        ui,
+                        area(summary.right() + 10., summary.top() + 8., 188., 40.),
+                        "choose",
+                        "Changer de serveur",
+                        "",
+                        false,
+                    );
+                });
             },
         );
-        if let Some(view) = next {
+        if next.is_some() || servers {
+            ui.memory_mut(|m| m.close_popup());
+        }
+        if servers {
+            self.leave(Job::Servers);
+        } else if let Some(view) = next {
             self.open(view, false);
+        }
+    }
+
+    fn account_menu(&mut self, ui: &mut Ui, rect: Rect) {
+        let response = hit(ui, rect, "Changer de profil");
+        response.widget_info(|| {
+            WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), "Profil et serveur")
+        });
+        let popup = response.id.with("account");
+        if response.clicked() {
+            ui.memory_mut(|m| m.toggle_popup(popup));
+        }
+        let open = ui.memory(|m| m.is_popup_open(popup));
+        let active = open || response.hovered() || response.has_focus();
+        ui.painter()
+            .circle_filled(rect.center(), 17., if active { SELECTED } else { PANEL });
+        icon(
+            ui,
+            rect.center(),
+            PERSON,
+            17.,
+            if active { ACCENT } else { FG },
+        );
+        popup_below_widget(
+            ui,
+            popup,
+            &response,
+            PopupCloseBehavior::CloseOnClickOutside,
+            |ui| {
+                ui.set_width(262.);
+                ui.spacing_mut().item_spacing.y = 4.;
+                server_summary(ui, &self.info);
+                if self.info["profileRestricted"] == true {
+                    ui.label(RichText::new("Profil restreint").color(DIM));
+                }
+                ui.add_space(4.);
+                for (key, name, symbol, job) in [
+                    ("profile", "Changer de profil", PERSON, Job::Profiles),
+                    ("server", "Changer de serveur", SERVER, Job::Servers),
+                ] {
+                    if catalog::nav_row(ui, key, symbol, name, false) {
+                        ui.memory_mut(|m| m.close_popup());
+                        self.leave(job);
+                        return;
+                    }
+                }
+                ui.separator();
+                if catalog::nav_row(
+                    ui,
+                    "settings",
+                    GEAR,
+                    "Réglages",
+                    self.screen == Screen::Settings,
+                ) {
+                    ui.memory_mut(|m| m.close_popup());
+                    self.screen = Screen::Settings;
+                }
+            },
+        );
+        if !open {
+            response.on_hover_text("Profil et serveur");
         }
     }
 
@@ -166,7 +334,8 @@ impl Luma {
             &response,
             PopupCloseBehavior::CloseOnClick,
             |ui| {
-                ui.set_width(170.);
+                ui.set_width(253.);
+                menu_heading(ui, "Où rechercher ?");
                 for (local, title, sym) in
                     [(false, "Tout Plex", SEARCH), (true, "Mon serveur", SERVER)]
                 {
@@ -174,6 +343,12 @@ impl Luma {
                         self.search_server = local;
                     }
                 }
+                ui.separator();
+                ui.label(
+                    RichText::new("Tout Plex inclut les titres absents de votre serveur.")
+                        .color(DIM)
+                        .size(13.),
+                );
             },
         );
         let submit_rect = area(r.right() - 38., r.top() + 2., 36., 36.);
@@ -278,9 +453,9 @@ impl Luma {
     // submit controls, even on the home page with its extra grid shortcut.
     pub(super) fn bar_height(&self, width: f32) -> f32 {
         let breakpoint = if self.info["profileRestricted"] == true {
-            850.
+            970.
         } else {
-            1000.
+            1120.
         };
         if self.extra.local || width >= breakpoint {
             72.
@@ -295,7 +470,7 @@ impl Luma {
             .hline(r.x_range(), r.bottom() - 1., Stroke::new(1_f32, LINE));
         let y = r.top() + 16.;
         let recommendations = self.info["profileRestricted"] != true;
-        let compact = r.width() < if recommendations { 1280. } else { 980. };
+        let compact = r.width() < if recommendations { 1280. } else { 1080. };
         let roomy = r.width() >= 1360.;
         let margin = if roomy { 28. } else { 14. };
         let mut x = r.left() + margin;
@@ -341,10 +516,11 @@ impl Luma {
         }
         let mut next = None;
         let mut direct_tab = false;
+        let section = self.section_context();
         let mut link = |mode: &'static str, id: &str, name: &str, width: f32| {
             let active = self.screen == Screen::Library
-                && ((self.view.mode == mode && self.view.id == id)
-                    || (mode == "recommendations" && self.view.mode == "recommendation"));
+                && ((section.mode == mode && section.id == id)
+                    || (mode == "recommendations" && section.mode == "recommendation"));
             direct_tab |= active;
             if tab(ui, area(x, y, width, 40.), name, name, active).clicked() {
                 next = Some(View::new(mode, name).with_id(id));
@@ -352,7 +528,7 @@ impl Luma {
             x += width;
         };
         link("home", "", "Accueil", 70.);
-        if r.width() >= 1150. {
+        if r.width() >= 820. {
             for (kind, name) in [("movie", "Films"), ("show", "Séries")] {
                 let mut sections = rows(&self.info["sections"])
                     .iter()
@@ -372,25 +548,27 @@ impl Luma {
             }
         }
         link("watchlist", "", "Watchlist", 88.);
-        if let Some(view) = next {
-            self.open(view, false);
-        }
         let browsing = self.screen == Screen::Library
             && !direct_tab
             && matches!(
-                self.view.mode,
-                "history" | "section" | "playlists" | "playlist" | "tv"
+                section.mode,
+                "history"
+                    | "section"
+                    | "playlists"
+                    | "playlist"
+                    | "tv"
+                    | "resume"
+                    | "sessions"
+                    | "channels"
+                    | "guide"
+                    | "collections"
             );
-        self.browse_menu(ui, area(x, y, 98., 40.), browsing);
-        x += 109.;
-        if tool(
-            ui,
-            area(right - 74., y, 36., 40.),
-            "Changer de profil",
-            PERSON,
-        ) {
-            self.leave(Job::Profiles);
+        if let Some(view) = next {
+            self.open(view, false);
         }
+        self.browse_menu(ui, area(x, y, 109., 40.), browsing);
+        x += 119.;
+        self.account_menu(ui, area(right - 74., y, 36., 40.));
         let downloads = area(right - 112., y, 36., 40.);
         if self.screen == Screen::Library && matches!(self.view.mode, "offline" | "file") {
             selection(ui, downloads, true);
@@ -412,7 +590,13 @@ impl Luma {
         }
         let mut end = refresh.left() - 10.;
         if self.screen == Screen::Library && self.view.mode == "home" {
-            if tool(ui, refresh.translate(vec2(-38., 0.)), "Mode grille", GRID) {
+            if tool_with_id(
+                ui,
+                refresh.translate(vec2(-38., 0.)),
+                "Personnaliser l’accueil",
+                GRID,
+                "Mode grille",
+            ) {
                 self.grid_editor = Some(GridEditor::new(self.home_grid));
             }
             end -= 38.;
@@ -449,6 +633,7 @@ mod tests {
             app.screen = Screen::Library;
             app.view = View::new("section", "Séries");
             app.open(View::new("children", "Les îles"), true);
+            assert_eq!(app.section_context().title, "Séries");
             app.screen = Screen::Settings;
             app.back();
             assert!(app.screen == Screen::Library);
@@ -492,7 +677,8 @@ mod tests {
             for restricted in [false, true] {
                 app.info["profileRestricted"] = restricted.into();
                 for width in [
-                    640., 740., 820., 850., 980., 1000., 1150., 1280., 1360., 1920.,
+                    640., 740., 819., 820., 850., 969., 970., 980., 1000., 1080., 1119., 1120.,
+                    1150., 1280., 1360., 1920.,
                 ] {
                     let bar = area(0., 0., width, app.bar_height(width));
                     let input = RawInput {

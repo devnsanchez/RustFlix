@@ -159,7 +159,7 @@ fn watchlist_actions_fit_the_native_layout_at_minimum_and_normal_width() {
     let mut app = Luma::initial(&ctx, dir.clone()).unwrap();
     app.screen = Screen::Library;
     app.info = json!({"sections":[{"id":"1","kind":"movie","title":"Films"},{"id":"2","kind":"show","title":"Séries"}]});
-    for width in [820., 979., 980., 1150., 1280., 1920.] {
+    for width in [820., 979., 980., 1119., 1120., 1150., 1280., 1920.] {
         for mode in ["detail", "children", "watchlist", "discover"] {
             app.view = View::new(mode, "Test");
             app.data = Arc::new(match mode {
@@ -222,7 +222,7 @@ fn watchlist_actions_fit_the_native_layout_at_minimum_and_normal_width() {
                         return None;
                     };
                     let text = t.galley.text();
-                    if t.pos.y >= if width < 1000. { 120. } else { 72. }
+                    if t.pos.y >= app.bar_height(width)
                         || !matches!(
                             text,
                             "Accueil"
@@ -240,10 +240,7 @@ fn watchlist_actions_fit_the_native_layout_at_minimum_and_normal_width() {
                     Some(Rect::from_min_size(t.pos, t.galley.size()))
                 })
                 .collect::<Vec<_>>();
-            assert_eq!(
-                navbar.len(),
-                5 + usize::from(width >= 1280.) + 2 * usize::from(width >= 1150.)
-            );
+            assert_eq!(navbar.len(), 7 + usize::from(width >= 1280.));
             for (i, label) in navbar.iter().enumerate() {
                 assert!(
                     label.left() >= 0.
