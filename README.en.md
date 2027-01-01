@@ -6,11 +6,11 @@ RustFlix is an independent Plex client for Windows x64. Browse a server you can 
 
 > **Windows x64** · [Release notes and installers](https://github.com/devnsanchez/RustFlix/releases/latest)
 >
-> Use the Windows MSI on the release page. RustApps 1.2.36 cannot validate the unsigned 1.6.0 installer. Check the release notes and SHA-256 checksum before running it. A matching checksum alone does not establish publisher identity. If Windows warns you, stop and keep protection enabled.
+> Use the Windows MSI on the release page. RustApps 1.2.36 cannot validate the unsigned 1.6.1 installer. Check the release notes and SHA-256 checksum before running it. A matching checksum alone does not establish publisher identity. If Windows warns you, stop and keep protection enabled.
 
 ![Fictional series Rivages with the second episode ready to resume at 15 minutes and 41 seconds.](docs/apercus/accueil.png)
 
-## Live TV in 1.6.0
+## Live TV in 1.6.1
 
 ![All 37 free channels in RustFlix, including the search field and filters, before a server is selected](docs/apercus/television-sans-serveur.png)
 
@@ -18,7 +18,9 @@ With an unrestricted Plex profile, select **Parcourir → TV en direct** or open
 
 Free channels stream directly from their providers over the Internet. Availability varies by region and programme. The selection covers part of French television and excludes subscription packages.
 
-### Personal TNT playlist in the upcoming 1.6.1 release
+### Personal TNT playlist
+
+![Example showing 25 TNT channel numbers from a fictional playlist. The counter shows recognized entries.](docs/apercus/television-tnt.png)
 
 You can add any of the **25 free national channel numbers on mainland France’s TNT service**. Regional editions have no separate slots. The MSI does not include a TNT playlist. Only use streams your provider allows you to watch in a third-party player.
 
