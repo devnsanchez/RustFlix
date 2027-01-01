@@ -1,10 +1,10 @@
-name: Qualification Windows de RustFlix 1.6.1
+name: Qualification Windows de RustFlix 1.7.0
 
 on:
   workflow_dispatch:
     inputs:
       verified_sha256:
-        description: SHA-256 du paquet 1.6.1 contrôlé avant les essais
+        description: SHA-256 du paquet 1.7.0 contrôlé avant les essais
         required: true
         type: string
 
@@ -28,13 +28,13 @@ jobs:
     env:
       MODE: ${{ matrix.mode }}
       EXPECTED: ${{ inputs.verified_sha256 }}
-      CANDIDATE: 'RustPilot-luma-1.6.1-windows-x64.msi'
-      REVISION: '4bea4aad05bbaf50d38ad1d487ee19aa5d874737'
+      CANDIDATE: 'RustPilot-luma-1.7.0-windows-x64.msi'
+      REVISION: '6b3f34eae52b0cd6111e394cc3c584e0a924cb51'
     steps:
       - name: Vérifier les sources et le banc sans identifiants
         run: |
           $ErrorActionPreference = 'Stop'
-          if ($env:EXPECTED -ne '3f844b5b61080b30d8e92ec6d5c86f84fbbbeac19b617a37d90a9d6879fb7ce7' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+          if ($env:EXPECTED -ne '8db9ba8c0aa39c80246831d713b6e822431793135e9c137d04d1197ed19ad041' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
               $env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Banc ou paquet incorrect.' }
           git -c credential.helper= -c credential.interactive=false clone --no-tags --single-branch --branch main --depth 10 --no-checkout https://github.com/devnsanchez/RustFlix.git .
           if ($LASTEXITCODE) { throw 'Sources inaccessibles.' }
@@ -55,12 +55,12 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $releases = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json
           if ($LASTEXITCODE) { throw 'Brouillon inaccessible.' }
-          $draft = @($releases | Where-Object tag_name -CEQ 'windows-4bea4aad05bbaf50d38ad1d487ee19aa5d874737')
+          $draft = @($releases | Where-Object tag_name -CEQ 'windows-6b3f34eae52b0cd6111e394cc3c584e0a924cb51')
           if ($draft.Count -ne 1 -or !$draft[0].draft -or $draft[0].prerelease -or
               $draft[0].target_commitish -cne $env:REVISION) { throw 'Origine du paquet incorrecte.' }
           $asset = @($draft[0].assets | Where-Object name -CEQ $env:CANDIDATE)
           if ($asset.Count -ne 1 -or $asset[0].state -cne 'uploaded' -or $asset[0].id -notmatch '^[0-9]+$' -or
-              $asset[0].digest -cne 'sha256:3f844b5b61080b30d8e92ec6d5c86f84fbbbeac19b617a37d90a9d6879fb7ce7') { throw 'Fichier inattendu.' }
+              $asset[0].digest -cne 'sha256:8db9ba8c0aa39c80246831d713b6e822431793135e9c137d04d1197ed19ad041') { throw 'Fichier inattendu.' }
           $file = Join-Path $env:RUNNER_TEMP $env:CANDIDATE
           if (Test-Path -LiteralPath $file) { throw 'Destination occupée.' }
           gh api -H 'Accept: application/octet-stream' "repos/$env:GITHUB_REPOSITORY/releases/assets/$($asset[0].id)" > $file
@@ -73,15 +73,15 @@ jobs:
             App = 'luma'
             Mode = $env:MODE
             Package = Join-Path $env:RUNNER_TEMP $env:CANDIDATE
-            Version = '1.6.1'
+            Version = '1.7.0'
             Sha256 = $env:EXPECTED
-            ExeSha256 = 'f4c5f38669fe5a47ec9089b3d6cc9729483b7cf08c868538120d40a2ec553a52'
+            ExeSha256 = '9008df7ff62adf067edc5b90aace665cc31710e23705f48d0e1cdb6e4f623bd4'
           }
           if ($env:MODE -ceq 'upgrade') {
-            $params.PreviousPackage = Join-Path $env:RUNNER_TEMP 'RustPilot-luma-1.6.0-windows-x64.msi'
-            $params.PreviousVersion = '1.6.0'
-            $params.PreviousSha256 = 'ab18fe0641edb38cdf2ed9fd831177927574f8852bae4f02835220685cf043b8'
+            $params.PreviousPackage = Join-Path $env:RUNNER_TEMP 'RustPilot-luma-1.6.1-windows-x64.msi'
+            $params.PreviousVersion = '1.6.1'
+            $params.PreviousSha256 = '3f844b5b61080b30d8e92ec6d5c86f84fbbbeac19b617a37d90a9d6879fb7ce7'
             if (Test-Path -LiteralPath $params.PreviousPackage) { throw 'Destination occupée.' }
-            Invoke-WebRequest -Uri 'https://github.com/devnsanchez/RustFlix/releases/download/windows-60ba890de7fd0200bfa654bf03997e65d68a1c78/RustPilot-luma-1.6.0-windows-x64.msi' -OutFile $params.PreviousPackage -MaximumRetryCount 2
+            Invoke-WebRequest -Uri 'https://github.com/devnsanchez/RustFlix/releases/download/windows-4bea4aad05bbaf50d38ad1d487ee19aa5d874737/RustPilot-luma-1.6.1-windows-x64.msi' -OutFile $params.PreviousPackage -MaximumRetryCount 2
           }
           & ./.github/qualifier-v1.ps1 @params
