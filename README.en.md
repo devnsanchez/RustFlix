@@ -10,9 +10,19 @@ RustFlix is an independent Plex client for Windows x64. Browse a server you can 
 
 ![Fictional series Rivages with the second episode ready to resume at 15 minutes and 41 seconds.](docs/apercus/accueil.png)
 
+## New in 1.5.1
+
+Update RustApps to 1.2.35 or later before installing RustFlix. Select the red logo to return home or to your downloads when offline. Use the side buttons on your mouse to go back and forward across pages. During playback they skip back 10 seconds or ahead 30 seconds.
+
+![Compact playback controls for a fictional episode of Rivages](docs/apercus/lecteur.png)
+
+Select the gear icon to choose an audio track, subtitles, a chapter or playback speed, or download the title when available. The arrow at the top left of the video stops playback and returns to the catalogue.
+
+![Options menu showing the active tracks, chapter and speed](docs/apercus/options.png)
+
 ## New in 1.5.0
 
-Update RustApps to 1.2.33 or later before installing RustFlix. Use the arrows on the home page to choose what to resume. The play button below a thumbnail resumes the title directly. The image opens its details.
+Use the arrows on the home page to choose what to resume. The play button below a thumbnail resumes the title directly. The image opens its details.
 
 **Parcourir** brings together your libraries, viewing history, playlists and live TV. Choose the profile icon to switch profiles or servers.
 
@@ -38,7 +48,7 @@ For on-demand playback over a remote Plex connection, RustFlix buffers up to 30 
 
 Use the arrows on a home row to browse loaded titles. Choose **Tout voir** to open the full list. **Ctrl + F** and **Ctrl + K** select the search text. The cross clears it without leaving the current page.
 
-Select a breadcrumb above a title to return directly to the series or search results. **…** shows earlier pages. On wide windows, **Haut de page** takes you back to the top of a long page. The player also shows audio, subtitle and chapter labels when space permits.
+Select a breadcrumb above a title to return directly to the series or search results. **…** shows earlier pages. On wide windows, **Haut de page** takes you back to the top of a long page.
 
 ## Explore a cast and crew
 

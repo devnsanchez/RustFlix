@@ -14,11 +14,23 @@ RustFlix est un **client Plex indépendant pour Windows x64**. Parcourez les fil
 
 Pour lire vos médias, connectez votre compte Plex et sélectionnez un serveur auquel vous avez accès. **Mon serveur** limite la recherche à vos bibliothèques. **Tout Plex** permet aussi de trouver des titres à ajouter à la Watchlist, même si votre serveur ne les propose pas.
 
-> **[Version stable 1.5.0 pour Windows x64](https://github.com/devnsanchez/RustFlix/releases/tag/windows-cf66094c71eba7bfc8199d7780ef84e7dd1cb984)** · Installateur non signé. Mettez d’abord [RustApps](https://github.com/devnsanchez/RustApps/releases/latest) à jour. Utilisez RustApps 1.2.33 ou une version ultérieure pour que le nouvel installateur soit reconnu. Pour une installation manuelle, vérifiez le SHA-256 indiqué sur la page de téléchargement. En cas d’alerte, arrêtez l’installation et gardez les protections Windows actives.
+> **[Version stable 1.5.1 pour Windows x64](https://github.com/devnsanchez/RustFlix/releases/tag/windows-f167048e0e72640d79bc8b4166e5569c06cf0322)** · Installateur non signé. Mettez d’abord [RustApps](https://github.com/devnsanchez/RustApps/releases/latest) à jour. Utilisez RustApps 1.2.35 ou une version ultérieure pour que le nouvel installateur soit reconnu. Pour une installation manuelle, vérifiez le SHA-256 indiqué sur la page de téléchargement. En cas d’alerte, arrêtez l’installation et gardez les protections Windows actives.
 >
-> Les [essais sur Windows Server 2025 x64](https://github.com/devnsanchez/RustFlix/actions/runs/53140299656) ont validé l’installation neuve et la mise à niveau depuis la 1.4.0 avec conservation d’un profil fictif. Les [mesures de mise en mémoire tampon](qa/LECTURE-1.3.1.md) utilisent un flux synthétique avec des interruptions contrôlées. La reprise sur serveur distant et le décodage matériel restent à vérifier. [Sécurité](SECURITY.md) · [Données personnelles](PRIVACY.md)
+> Les [essais sur Windows Server 2025 x64](https://github.com/devnsanchez/RustFlix/actions/runs/53147561861) ont validé l’installation neuve et la mise à niveau depuis la 1.5.0 avec conservation d’un profil fictif. Les [mesures de mise en mémoire tampon](qa/LECTURE-1.3.1.md) utilisent un flux synthétique avec des interruptions contrôlées. La reprise sur serveur distant et le décodage matériel restent à vérifier. [Sécurité](SECURITY.md) · [Données personnelles](PRIVACY.md)
 
 L’application utilise Rust, egui, OpenGL et libmpv. Elle communique directement avec Plex et le serveur, sans navigateur intégré. Le serveur peut être distant et le moteur de lecture est inclus.
+
+### Navigation et lecteur dans la version 1.5.1
+
+Cliquez sur le **logo rouge** en haut à gauche pour revenir en haut de l’accueil. Hors connexion, il ouvre les téléchargements. Les **boutons latéraux de la souris** permettent de revenir à la page précédente ou de retrouver la suivante, même si vous avez changé de rubrique.
+
+![Commandes compactes du lecteur sur un épisode fictif de Rivages](docs/apercus/lecteur.png)
+
+Pendant la lecture, les mêmes boutons permettent de **reculer de 10 secondes** ou **d’avancer de 30 secondes**. Les flèches de changement de titre s’affichent quand la file contient un titre précédent ou suivant.
+
+![Menu Options du lecteur avec piste audio, sous-titres, chapitres, vitesse et téléchargement](docs/apercus/options.png)
+
+La **roue dentée** ouvre les options disponibles pour le titre. La flèche de ce menu revient aux options. Celle en haut à gauche de la vidéo arrête la lecture et revient au catalogue.
 
 ### Nouveautés de la version 1.5.0
 
@@ -50,7 +62,7 @@ Les aperçus ont été rendus hors écran avec des données fictives.
 - **Accueil** · Les flèches d’une rangée parcourent les titres déjà chargés. **Tout voir** ou le nom de la rangée ouvre la liste complète. Survolez une affiche pour voir si elle mène à une fiche, aux saisons ou aux épisodes.
 - **Recherche** · **Ctrl + F** et **Ctrl + K** sélectionnent le texte de la recherche. La croix l’efface sans quitter la page. Pour modifier la source, choisissez **Mon serveur** ou **Tout Plex**.
 - **Retour** · Sélectionnez une étape du fil d’Ariane pour revenir directement à la série, aux résultats ou à la bibliothèque. **…** regroupe les étapes plus anciennes. Après avoir descendu une longue fiche, **Haut de page** apparaît si la largeur le permet.
-- **Lecteur** · Les menus **Audio**, **Sous-titres** et **Chapitres** affichent leurs noms lorsque la place le permet. Sélectionnez la durée pour alterner entre durée totale et temps restant.
+- **Lecteur** · Sélectionnez la durée pour alterner entre durée totale et temps restant.
 
 ### Distribution et filmographies dans la version 1.2.0
 
@@ -80,7 +92,7 @@ Installez le [MSI Windows x64](https://github.com/devnsanchez/RustFlix/releases/
 
 RustFlix succède à Luma Plex. Depuis la version 0.5.1, le MSI installe `%LOCALAPPDATA%\Programs\RustFlix\RustFlix.exe` et recrée le raccourci du menu Démarrer. Lors de la mise à niveau, il reprend le démarrage Windows si la commande enregistrée correspond exactement à l’ancienne installation de `Luma Plex\Luma.exe`. Une commande personnalisée reste intacte. Pensez à repointer vos raccourcis personnels vers le nouveau fichier.
 
-Les profils, réglages et téléchargements conservent leurs emplacements. L’identifiant RustPilot reste `luma`. Le MSI de la version 1.5.0 est `RustPilot-luma-1.5.0-windows-x64.msi`.
+Les profils, réglages et téléchargements conservent leurs emplacements. L’identifiant RustPilot reste `luma`. Le MSI de la version 1.5.1 est `RustPilot-luma-1.5.1-windows-x64.msi`.
 
 1. Si nécessaire, cliquer sur **Associer mon compte** puis scanner le QR code ou saisir le code sur [plex.tv/link](https://plex.tv/link) depuis un téléphone. La page d’autorisation de Plex est la seule étape qui requiert un navigateur sur l’un des appareils.
 2. Choisir le profil Plex Home. Pour ouvrir directement un profil protégé aux prochains démarrages, saisir son PIN, cocher **Mémoriser mon choix** et valider. Toute personne utilisant cette session Windows pourra alors ouvrir ce profil sans PIN.
@@ -213,18 +225,18 @@ Les deux vues suivantes illustrent les commandes d’une version antérieure du 
 
 ## Commandes du lecteur
 
-RustFlix affiche la lecture dans la fenêtre du catalogue au moyen de libmpv. Le bouton **Arrêter** revient à la page précédente. **Précédent** et **Suivant** changent d’épisode ou de titre dans la même file. L’historique de file conserve au maximum 128 titres en mémoire.
+RustFlix affiche la lecture dans la fenêtre du catalogue au moyen de libmpv. La flèche en haut à gauche arrête la lecture et revient à la page précédente. **Précédent** et **Suivant** changent d’épisode ou de titre dans la même file. L’historique de file conserve au maximum 128 titres en mémoire.
 
 **Réglages → Audio et sous-titres → Stéréo avec dialogues renforcés** est activé par défaut pour les casques et les enceintes stéréo. RustFlix répartit le canal central des pistes 5.1 ou 7.1 entre les deux côtés, le renforce d’environ 6 dB par rapport au mixage stéréo standard et limite les pics. Les pistes déjà stéréo gardent leur équilibre gauche/droite. Pour utiliser des enceintes multicanales, décocher cette option avant de lancer le film. La fiche du film indique le nombre de canaux annoncé par Plex quand il est disponible. Le menu audio du lecteur affiche la piste source choisie.
 
 Déplacer la souris pour afficher les commandes. Un clic sur l’image met en pause ou reprend la lecture et un double-clic bascule le plein écran. Survoler la barre pour voir l’heure du passage et son chapitre, puis cliquer ou faire glisser le curseur. Cliquer sur la durée affiche le temps restant. L’heure de fin tient compte de la vitesse choisie. Pour les médias en plusieurs parties, ces repères concernent la partie en cours.
 
-Les menus en bas à droite dépendent des pistes et des chapitres du fichier. Les réglages de taille du texte, de synchronisation et de vitesse s’appliquent à la lecture en cours. Cliquer sur une valeur entre **−** et **+** rétablit sa valeur par défaut. Les sous-titres enregistrés comme images peuvent conserver leur taille d’origine. La TV en direct ne propose ni déplacement dans la vidéo ni vitesse variable.
+En bas à droite, ouvrez la roue dentée pour changer de piste audio ou de sous-titres, choisir un chapitre, régler la vitesse ou télécharger le titre si le serveur le permet. Les réglages de taille du texte, de synchronisation et de vitesse s’appliquent à la lecture en cours. Cliquer sur une valeur entre **−** et **+** rétablit sa valeur par défaut. Les sous-titres enregistrés comme images peuvent conserver leur taille d’origine. La TV en direct ne propose ni déplacement dans la vidéo ni vitesse variable.
 
 | Action | Raccourci |
 |---|---|
 | Lecture ou pause | Espace |
-| Reculer de 10 secondes ou avancer de 30 secondes | ← ou → |
+| Reculer de 10 secondes ou avancer de 30 secondes | ← ou →, ou boutons latéraux de la souris |
 | Volume, son coupé | Molette ou ↑ et ↓, M |
 | Plein écran | F ou F11 |
 | Parcourir les sous-titres | J ou Maj + J |
