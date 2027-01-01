@@ -30,6 +30,117 @@ fn transport(options: &PlaybackOptions) -> Transport<'_> {
 }
 
 #[test]
+fn embedded_back_and_stop_remain_distinct_with_and_without_live_tv() {
+    let host = crate::player::Surface::headless(&eframe::egui::Context::default());
+    for live in [false, true] {
+        let options = PlaybackOptions {
+            surface: Some(host.clone()),
+            live,
+            ..Default::default()
+        };
+        let mut ui = transport(&options);
+        for (width, height) in [(640., 360.), (820., 566.), (1920., 1080.)] {
+            let mut canvas = Canvas::new(width, height, 1.);
+            ui.draw(&mut canvas, 0);
+            let left = ui.hits.iter().find(|h| h.action == Action::Reduce).unwrap();
+            let right = ui.hits.iter().find(|h| h.action == Action::Stop).unwrap();
+            assert!(left.rect.right() < right.rect.left());
+            assert!(right.rect.right() <= canvas.w);
+        }
+    }
+}
+
+#[test]
+#[ignore = "Requires bundled libmpv and FFmpeg. Both outputs are null."]
+fn mini_player_continues_the_same_video_with_null_outputs() {
+    use crate::player::{MiniCommand, Surface};
+    let file = format!("target/mini-{}.mkv", uuid::Uuid::new_v4());
+    let output = std::process::Command::new("ffmpeg")
+        .args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x180:rate=25",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=16000:cl=mono",
+            "-t",
+            "20",
+            "-c:v",
+            "mpeg4",
+            "-c:a",
+            "pcm_s16le",
+            &file,
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let p = Player::new().unwrap();
+    let mut options = PlaybackOptions {
+        native_audio: true,
+        ..Default::default()
+    };
+    p.option(c"vo", c"null").unwrap();
+    p.option(c"ao", c"null").unwrap();
+    p.start(
+        &CString::new(file.as_str()).unwrap(),
+        "Rivages",
+        0,
+        &options,
+    )
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !matches!(p.signal(0.05), Signal::Ready) {
+        assert!(Instant::now() < deadline);
+    }
+    let ctx = eframe::egui::Context::default();
+    let host = Surface::headless(&ctx);
+    options.surface = Some(host.clone());
+    host.begin(false);
+    let _part = host.listen();
+    let mut ui = Transport::start(&p, "Rivages", &options, None);
+    pump(&p, &mut ui, 300);
+    let before = p.milliseconds(c"time-pos").unwrap();
+    ui.pending_click = Some((Instant::now(), Pos2::ZERO));
+    assert!(matches!(
+        ui.activate(&p, None, Action::Reduce),
+        Outcome::Reduce
+    ));
+    host.reduce();
+    pump(&p, &mut ui, 1300);
+    let after = p.milliseconds(c"time-pos").unwrap();
+    assert!(after > before + 700 && host.mini_state().unwrap().position >= 1000);
+    assert!(ui.hits.is_empty() && ui.pending_click.is_none());
+    let command = |ui: &mut Transport<'_>, command| {
+        host.command(command);
+        let Some(Signal::Input(key)) = host.dispatch(&p, ui) else {
+            panic!("commande absente")
+        };
+        assert!(matches!(ui.input(&p, None, key), Outcome::Continue));
+        pump(&p, ui, 250);
+    };
+    command(&mut ui, MiniCommand::Pause);
+    command(&mut ui, MiniCommand::Sound);
+    command(&mut ui, MiniCommand::Seek(6000));
+    let state = host.mini_state().unwrap();
+    assert!(state.paused && state.silent && state.seekable);
+    assert!(p.milliseconds(c"time-pos").unwrap().abs_diff(6000) < 200);
+    command(&mut ui, MiniCommand::Pause);
+    host.expand();
+    pump(&p, &mut ui, 480);
+    assert!(p.milliseconds(c"time-pos").unwrap() > 6300);
+    assert!(p.flag(c"mute") && !p.flag(c"pause"));
+    assert!(matches!(ui.input(&p, None, Input::Escape), Outcome::Reduce));
+    assert!(matches!(ui.input(&p, None, Input::Stop), Outcome::Stop));
+    drop(p);
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
 fn queue_controls_remain_separate_at_all_sizes() {
     let options = PlaybackOptions {
         previous_title: Some("La veille".into()),

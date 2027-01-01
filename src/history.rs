@@ -201,7 +201,7 @@ impl Luma {
         if self.busy
             || self.starting
             || self.closing.is_some()
-            || !self.playing.is_empty()
+            || (!self.playing.is_empty() && !self.player_reduced())
             || ctx.output(|o| o.num_completed_passes > 0)
         {
             return;

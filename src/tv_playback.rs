@@ -74,7 +74,9 @@ impl Service {
                 };
                 can_previous.store(false, Ordering::Release);
                 playing.store(false, Ordering::Release);
-                let _ = sender.send(result.map(|()| Update::TvEnded));
+                let _ = sender.send(Ok(
+                    result.map_or_else(Update::PlaybackFailed, |()| Update::TvEnded)
+                ));
                 wake.request_repaint();
             })
             .map(|_| ())

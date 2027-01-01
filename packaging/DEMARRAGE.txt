@@ -1,4 +1,4 @@
-RustFlix 1.6.1   •   Client indépendant pour Plex   •   Windows x64
+RustFlix 1.7.0   •   Client indépendant pour Plex   •   Windows x64
 
 Dans Recommandations, retrouve les sorties récentes, les titres populaires
 et les Top 10 de JustWatch France. Fais défiler la page pour passer d’une
@@ -132,9 +132,14 @@ Liste TNT personnelle (facultative)
 
 Lecture
 
-• La vidéo s’affiche à la place du catalogue dans la même fenêtre.
-  « Arrêter » ramène à la page d’origine. Pour passer au titre précédent
-  ou suivant, utilise les boutons en haut ou Ctrl + ← et Ctrl + →.
+• La flèche en haut à gauche réduit la vidéo dans un bandeau en bas de
+  RustFlix. Tu peux chercher un titre ou parcourir les pages sans couper
+  la lecture. Les boutons latéraux parcourent alors les pages.
+• Dans le bandeau, tu peux mettre en pause, couper le son ou changer de
+  titre ou de chaîne. La barre de progression permet de choisir un passage
+  si le média le permet. Clique sur la vidéo, le titre ou « Agrandir »
+  pour revenir au grand lecteur. Utilise la croix du lecteur pour arrêter
+  la lecture avant de lancer un autre média ou de changer de session.
 • Pour un casque ou deux enceintes, garde « Stéréo avec dialogues
   renforcés » activé dans Réglages > Son. RustFlix répartit les voix du canal
   central à gauche et à droite sur les pistes 5.1 et 7.1. Si tu utilises
@@ -157,9 +162,9 @@ Lecture
   ou la vitesse selon le média. J et Maj + J changent les sous-titres.
   Utilise − et + pour ajuster la taille du texte ou le décalage du son
   et des sous-titres. Clique sur la valeur pour la réinitialiser.
-• « Suivant » passe au prochain titre de la file. La flèche de retour
-  et Q arrêtent la lecture et la file. Échap ferme d’abord le menu ouvert,
-  puis quitte le plein écran ou le lecteur si tu es déjà en mode fenêtre.
+• Dans le grand lecteur, Ctrl + ← et Ctrl + → changent de titre dans la
+  file. Q arrête la lecture et la file. Échap ferme le menu ouvert, quitte
+  le plein écran ou réduit le lecteur si tu es déjà en mode fenêtre.
   Dans le catalogue, F11 bascule le plein écran et Échap revient en arrière.
 
 Hors ligne

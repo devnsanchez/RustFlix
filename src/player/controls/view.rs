@@ -160,18 +160,45 @@ impl Transport<'_> {
     fn header(&mut self, c: &mut Canvas, margin: f32) {
         let y = if c.h < 490. { 30. } else { 38. };
         let x = margin + 14.;
-        let (ink, hover) = self.button(c, centered(x, y, 40., 40.), Action::Stop, Face::Quiet);
+        let embedded = self.options.embedded();
+        let back = if embedded {
+            Action::Reduce
+        } else {
+            Action::Stop
+        };
+        let (ink, hover) = self.button(c, centered(x, y, 40., 40.), back, Face::Quiet);
         if hover {
-            bubble(c, x, y + 42., "Arrêter et revenir au catalogue  ·  Q");
+            bubble(
+                c,
+                x,
+                y + 42.,
+                if embedded {
+                    "Réduire le lecteur"
+                } else {
+                    "Arrêter  ·  Q"
+                },
+            );
         }
         c.text((x, y), 5, 20., ICON, ink, "\u{E72B}");
         let mut right = c.w - margin;
         if let Some(menu) = self.menu {
             right -= menu.width() + 12.;
-        } else if self.options.live {
-            c.circle((right - 74., y), 3.5, ACCENT, 1.);
-            c.text((right, y), 6, 18., BOLD, WHITE, "En direct");
-            right -= 90.;
+        } else {
+            if embedded {
+                let close = right - 14.;
+                let (ink, hover) =
+                    self.button(c, centered(close, y, 40., 40.), Action::Stop, Face::Quiet);
+                c.text((close, y), 5, 17., ICON, ink, "\u{E711}");
+                if hover {
+                    bubble(c, close, y + 42., "Arrêter la lecture  ·  Q");
+                }
+                right -= 54.;
+            }
+            if self.options.live {
+                c.circle((right - 74., y), 3.5, ACCENT, 1.);
+                c.text((right, y), 6, 18., BOLD, WHITE, "En direct");
+                right -= 90.;
+            }
         }
         let start = x + 32.;
         let size = if c.w >= 890. { 24. } else { 21. };

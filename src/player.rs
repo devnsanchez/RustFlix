@@ -22,7 +22,7 @@ mod surface;
 #[cfg(test)]
 #[path = "../qa/tv_native.rs"]
 mod tv_native;
-pub(crate) use surface::Surface;
+pub(crate) use surface::{MiniCommand, MiniState, Surface};
 #[path = "player/remote.rs"]
 mod remote;
 use controls::{Input, Outcome, Transport};
@@ -346,6 +346,9 @@ impl Player {
             self.option(name, value)?;
         }
         if let Some(host) = &options.surface {
+            if host.window() == 0 {
+                return Err("Surface de lecture indisponible.".into());
+            }
             let id = CString::new(host.window().to_string()).unwrap();
             self.option(c"wid", &id)?;
         } else if !cfg!(test) {
@@ -914,6 +917,11 @@ fn play_inner(
                 if let Some(ui) = &mut transport {
                     match ui.input(player, captions.as_mut(), key) {
                         Outcome::Continue => {}
+                        Outcome::Reduce => {
+                            if let Some(host) = &options.surface {
+                                host.reduce();
+                            }
+                        }
                         Outcome::Stop => break Ok(false),
                         Outcome::Previous => {
                             if let Some(request) = &options.previous_request {

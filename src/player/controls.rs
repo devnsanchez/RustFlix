@@ -47,6 +47,7 @@ pub(super) enum Input {
     Key(i32),
     Enter,
     Seek(i32),
+    SeekTo(u64),
     Previous,
     Next,
     Stop,
@@ -122,6 +123,7 @@ impl Setting {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Action {
+    Reduce,
     Stop,
     Previous,
     Next,
@@ -187,6 +189,7 @@ pub(super) struct Transport<'a> {
     muted: bool,
     volume: f32,
     full: bool,
+    reduced: bool,
     aid: i64,
     sub: usize,
     external: Vec<String>,
@@ -200,6 +203,7 @@ pub(super) struct Transport<'a> {
 
 pub(super) enum Outcome {
     Continue,
+    Reduce,
     Stop,
     Previous,
     Next,
@@ -264,6 +268,7 @@ impl<'a> Transport<'a> {
             volume: 100.,
             muted: false,
             full: false,
+            reduced: false,
             aid: 0,
             sub: 0,
             sub_pos: None,
@@ -418,6 +423,7 @@ impl<'a> Transport<'a> {
             }
         }
         match action {
+            Action::Reduce => return Outcome::Reduce,
             Action::Stop => return Outcome::Stop,
             Action::Previous if self.options.previous_title.is_some() => return Outcome::Previous,
             Action::Next if self.options.next_title.is_some() => return Outcome::Next,
@@ -567,7 +573,11 @@ impl<'a> Transport<'a> {
                 if self.is_fullscreen(p) {
                     return self.activate(p, captions, Action::Full);
                 }
-                return Outcome::Stop;
+                return if self.options.embedded() {
+                    Outcome::Reduce
+                } else {
+                    Outcome::Stop
+                };
             }
             Wheel(step) | Key(step) => {
                 if let Some(menu) = self.menu {
@@ -596,6 +606,10 @@ impl<'a> Transport<'a> {
                     .map_or(Action::Panel, |i| self.row_action(m, i))
             }),
             Seek(by) => Action::Jump(by),
+            SeekTo(ms) => {
+                self.seek(p, ms);
+                return Outcome::Continue;
+            }
             Previous => Action::Previous,
             Next => Action::Next,
             Stop => Action::Stop,
@@ -642,6 +656,21 @@ impl<'a> Transport<'a> {
         duration: u64,
         paused: bool,
     ) {
+        let mini = self.options.surface.as_ref().filter(|s| s.reduced());
+        if self.reduced != mini.is_some() {
+            self.reduced = mini.is_some();
+            self.pressed = None;
+            self.pending_click = None;
+            self.menu = None;
+            self.focus = None;
+            self.pointer = pos2(-1., -1.);
+            self.feedback = None;
+            self.touched = Instant::now();
+            self.last_draw = None;
+            if self.reduced {
+                self.clear(p);
+            }
+        }
         if self
             .pending_click
             .is_some_and(|(t, _)| t.elapsed().as_millis() >= 300)
@@ -673,6 +702,25 @@ impl<'a> Transport<'a> {
         } else {
             None
         };
+        if let Some(host) = mini {
+            self.muted = p.flag(c"mute");
+            self.volume = p.number(c"volume").unwrap_or(0.) as f32;
+            self.seekable = duration > 0 && !self.options.live && p.flag(c"seekable");
+            host.publish(super::MiniState {
+                paused,
+                silent: self.muted || self.volume <= 0.,
+                buffering,
+                live: self.options.live,
+                seekable: self.seekable,
+                position: if self.options.live {
+                    0
+                } else {
+                    position / 1000 * 1000
+                },
+                duration,
+            });
+            return;
+        }
         let fade = if self.visible() {
             1.
         } else {

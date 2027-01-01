@@ -10,6 +10,10 @@ RustFlix is an independent Plex client for Windows x64. Browse a server you can 
 
 ![Fictional series Rivages with the second episode ready to resume at 15 minutes and 41 seconds.](docs/apercus/accueil.png)
 
+## Mini player in 1.7.0
+
+Use the **top-left arrow** on the video to keep watching in the bottom bar while browsing or searching. The bar stays in place across episodes and channel changes. Pause, mute or change tracks in the queue, or select a position on the progress bar for seekable videos. Select the preview, the title or **Agrandir** to restore the large player. Use the **×** inside the player to stop before starting another title or switching profiles or servers.
+
 ## Live TV in 1.6.1
 
 ![All 37 free channels in RustFlix, including the search field and filters, before a server is selected](docs/apercus/television-sans-serveur.png)
@@ -32,11 +36,11 @@ The counter shows how many of the 25 slots are configured. Availability depends 
 
 ## New in 1.5.1
 
-Select the red logo to return home or to your downloads when offline. Use the side buttons on your mouse to go back and forward across pages. During playback they skip back 10 seconds or ahead 30 seconds.
+Select the red logo to return home or to your downloads when offline. Use the side buttons on your mouse to go back and forward across pages, including when using the mini player. In the large player they skip back 10 seconds or ahead 30 seconds.
 
 ![Compact playback controls for a fictional episode of Rivages](docs/apercus/lecteur.png)
 
-Select the gear icon to choose an audio track, subtitles, a chapter or playback speed, or download the title when available. The arrow at the top left of the video stops playback and returns to the catalogue.
+Select the gear icon to choose an audio track, subtitles, a chapter or playback speed, or download the title when available.
 
 ![Options menu showing the active tracks, chapter and speed](docs/apercus/options.png)
 

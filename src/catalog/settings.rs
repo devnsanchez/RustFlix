@@ -360,8 +360,12 @@ impl Luma {
         key(ui, "Boutons latéraux", "Page précédente ou suivante");
         key(ui, "F11", "Activer ou quitter le plein écran");
         ui.add_space(6.);
-        ui.label(RichText::new("Pendant la lecture").font(font(16., true)));
+        ui.label(RichText::new("Dans le grand lecteur").font(font(16., true)));
         for (binding, text) in [
+            (
+                "Échap",
+                "Fermer le menu, quitter le plein écran ou réduire le lecteur",
+            ),
             ("Espace", "Lire ou mettre en pause"),
             ("←  /  →", "Reculer de 10 s ou avancer de 30 s"),
             ("Boutons latéraux", "Reculer de 10 s ou avancer de 30 s"),

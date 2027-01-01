@@ -110,6 +110,7 @@ pub enum Update {
     Page(u64, Value),
     Failed(u64, String),
     Playing(String, bool),
+    PlaybackFailed(String),
     End(bool),
     TvEnded,
 }
@@ -716,7 +717,7 @@ impl Service {
         thread::spawn(move || {
             let result = run(&stop).map(|_| Update::End(true));
             busy.store(false, Ordering::Release);
-            let _ = sender.send(result);
+            let _ = sender.send(Ok(result.unwrap_or_else(Update::PlaybackFailed)));
             wake.request_repaint();
         });
     }
@@ -727,6 +728,10 @@ impl Service {
         self.pages.clear();
         self.watchlist.clear();
         self.recommendations.clear();
+    }
+    #[cfg(test)]
+    pub fn send_test_update(&self, result: ResultMsg) {
+        self.events.send(result).unwrap();
     }
     pub fn interrupt(&self, skip: bool) {
         if !skip {
@@ -824,7 +829,7 @@ impl Service {
             let outcome = run();
             can_previous.store(false, Ordering::Release);
             playing.store(false, Ordering::Release);
-            let _ = sender.send(outcome);
+            let _ = sender.send(Ok(outcome.unwrap_or_else(Update::PlaybackFailed)));
             wake.request_repaint();
         });
     }

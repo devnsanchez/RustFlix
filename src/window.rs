@@ -32,6 +32,8 @@ mod grid_editor;
 mod history;
 #[path = "home_grid.rs"]
 mod home_grid;
+#[path = "mini_player.rs"]
+mod mini_player;
 #[path = "navigation.rs"]
 mod navigation;
 #[path = "people_ui.rs"]
@@ -117,6 +119,7 @@ pub struct Luma {
     tnt_file: Option<PathBuf>,
     windows: windows_options::Options,
     playing: String,
+    playback_page: Option<u64>,
     can_skip: bool,
     closing: Option<Instant>,
     benchmark: Option<Instant>,
@@ -215,6 +218,7 @@ impl Luma {
             tv_channels: crate::tv_channels::CHANNELS.into(),
             tnt_file: None,
             playing: String::new(),
+            playback_page: None,
             can_skip: false,
             closing: None,
             benchmark: None,
@@ -618,26 +622,8 @@ impl Luma {
                     self.can_skip = more;
                     continue;
                 }
-                Ok(Update::TvEnded) => {
-                    self.can_skip = false;
-                    self.playing.clear();
-                    continue;
-                }
-                Ok(Update::End(synced)) => {
-                    self.can_skip = false;
-                    self.playing.clear();
-                    let screen = self.screen;
-                    self.refresh();
-                    self.screen = screen;
-                    if !synced {
-                        self.error = "Plex n’a pas confirmé votre progression.".into();
-                    }
-                    continue;
-                }
-                Err(e) if !self.playing.is_empty() => {
-                    self.playing.clear();
-                    self.can_skip = false;
-                    self.error = e;
+                Ok(end @ (Update::TvEnded | Update::End(_) | Update::PlaybackFailed(_))) => {
+                    self.finish_playback(end);
                     continue;
                 }
                 _ => {}
@@ -1191,6 +1177,11 @@ impl eframe::App for Luma {
         {
             self.download_title(item);
         }
+        if self.playing.is_empty()
+            && let Some(host) = &self.settings.surface
+        {
+            host.finish();
+        }
         if let Some(server) = self.pilot.take() {
             server.poll(|action, args| self.pilot_request(action, args, ctx));
             self.pilot = Some(server);
@@ -1221,13 +1212,17 @@ impl eframe::App for Luma {
                 ctx.request_repaint_after(Duration::from_millis(100));
             }
         }
-        if let Some(host) = self.settings.surface.clone() {
-            if self.playing.is_empty() {
-                host.finish();
+        if let Some(host) = self.settings.surface.clone()
+            && !self.playing.is_empty()
+        {
+            if host.reduced() {
+                self.mini_player(ctx, &host);
             } else {
                 self.intro.finish();
+                self.playback_page.get_or_insert(self.serial);
                 host.begin(self.settings.fullscreen);
                 let ready = host.forward(ctx);
+                host.layout(ready.then(|| ctx.screen_rect()), ctx.pixels_per_point());
                 CentralPanel::default()
                     .frame(Frame::NONE.fill(Color32::BLACK))
                     .show(ctx, |ui| {
@@ -1244,10 +1239,22 @@ impl eframe::App for Luma {
                             font(20., true),
                             ACCENT,
                         );
-                        if ui.input(|i| i.key_pressed(Key::Escape) || i.key_pressed(Key::Q))
+                        if ui.input(|i| i.key_pressed(Key::Escape))
                             || button(
                                 ui,
-                                Rect::from_center_size(center + vec2(0., 35.), vec2(146., 42.)),
+                                Rect::from_center_size(center + vec2(-83., 35.), vec2(146., 42.)),
+                                "reduce-open",
+                                "Réduire",
+                                BACK,
+                                false,
+                            )
+                        {
+                            host.reduce();
+                        }
+                        if ui.input(|i| i.key_pressed(Key::Q))
+                            || button(
+                                ui,
+                                Rect::from_center_size(center + vec2(83., 35.), vec2(146., 42.)),
                                 "cancel-open",
                                 "Arrêter",
                                 STOP,
@@ -1263,15 +1270,22 @@ impl eframe::App for Luma {
         if self.benchmark.is_none() && self.closing.is_none() && self.intro.show(ctx) {
             return;
         }
+        let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+        let surface = self.settings.surface.clone();
+        let toggle_screen = || {
+            if let Some(host) = surface.as_ref().filter(|h| h.reduced()) {
+                host.catalog_fullscreen(!fullscreen);
+            } else {
+                ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!fullscreen));
+            }
+        };
         if ctx.input(|i| i.key_pressed(Key::F11)) {
-            ctx.send_viewport_cmd(ViewportCommand::Fullscreen(
-                !ctx.input(|i| i.viewport().fullscreen.unwrap_or(false)),
-            ));
+            toggle_screen();
         }
         self.mouse_navigation(ctx);
         if !ctx.memory(|m| m.any_popup_open()) && ctx.input(|i| i.key_pressed(Key::Escape)) {
-            if ctx.input(|i| i.viewport().fullscreen.unwrap_or(false)) {
-                ctx.send_viewport_cmd(ViewportCommand::Fullscreen(false));
+            if fullscreen {
+                toggle_screen();
             } else if self.screen == Screen::Pair {
                 self.cancel_pairing();
             } else if !self.busy {

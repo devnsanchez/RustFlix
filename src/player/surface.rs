@@ -1,7 +1,7 @@
-//! libmpv owns a child of the eframe HWND. Only requests cross the thread
-//! boundary. The UI never waits on the worker during window creation or teardown.
+//! A single child control hosts libmpv for the lifetime of the eframe viewport.
+//! Only the UI thread lays it out. The player keeps the same render target.
 use super::{Input, PlaybackOptions, Player, Signal, Transport};
-use eframe::egui::{Context, Event, Key, PointerButton, Pos2, ViewportCommand};
+use eframe::egui::{Context, Event, Key, PointerButton, Pos2, Rect, ViewportCommand};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde_json::Value;
 use std::{
@@ -12,6 +12,10 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SetWindowPos, WS_CHILD, WS_CLIPCHILDREN, WS_DISABLED, WS_EX_NOPARENTNOTIFY,
+};
 
 #[derive(Debug)]
 struct Host {
@@ -19,9 +23,51 @@ struct Host {
     ctx: Context,
     fullscreen: AtomicBool,
     original: Mutex<Option<bool>>,
+    reduced: AtomicBool,
+    placement: Mutex<Option<Placement>>,
+    mini: Mutex<Option<MiniState>>,
     download: Mutex<Option<Value>>,
     feedback: Mutex<Option<String>>,
     input: Mutex<Option<InputQueue>>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct MiniState {
+    pub paused: bool,
+    pub silent: bool,
+    pub buffering: bool,
+    pub live: bool,
+    pub seekable: bool,
+    pub position: u64,
+    pub duration: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MiniCommand {
+    Pause,
+    Sound,
+    Seek(u64),
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Placement {
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+}
+
+impl Placement {
+    fn pixels(rect: Rect, scale: f32) -> Self {
+        let x = (rect.left() * scale).round() as i32;
+        let y = (rect.top() * scale).round() as i32;
+        Self {
+            x,
+            y,
+            width: ((rect.right() * scale).round() as i32 - x).max(1),
+            height: ((rect.bottom() * scale).round() as i32 - y).max(1),
+        }
+    }
 }
 
 // Keep the coordinates of the event itself. A fast drag can deliver a press,
@@ -72,6 +118,7 @@ pub(super) struct InputSession(Arc<Host>);
 impl Drop for InputSession {
     fn drop(&mut self) {
         self.0.input.lock().unwrap().take();
+        self.0.mini.lock().unwrap().take();
         self.0.ctx.request_repaint();
     }
 }
@@ -81,20 +128,132 @@ impl Surface {
         let RawWindowHandle::Win32(win) = frame.window_handle().ok()?.as_raw() else {
             return None;
         };
-        // --wid on Windows expects the unsigned 32-bit representation of HWND.
-        let window = win.hwnd.get() as u32;
-        if window == 0 {
-            return None;
-        }
-        Some(Self(Arc::new(Host {
+        // A disabled, initially hidden child leaves input with egui. Windows
+        // destroys the control with its parent, including during app shutdown.
+        let size = Placement::pixels(ctx.screen_rect(), ctx.pixels_per_point());
+        // SAFETY: the parent is this live frame on its owning UI thread.
+        let child = unsafe {
+            CreateWindowExW(
+                WS_EX_NOPARENTNOTIFY,
+                windows_sys::w!("STATIC"),
+                std::ptr::null(),
+                WS_CHILD | WS_DISABLED | WS_CLIPCHILDREN,
+                0,
+                0,
+                size.width,
+                size.height,
+                win.hwnd.get() as _,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        };
+        // --wid expects the unsigned 32-bit representation of HWND.
+        (!child.is_null()).then(|| Self::new(child as u32, ctx))
+    }
+
+    fn new(window: u32, ctx: &Context) -> Self {
+        Self(Arc::new(Host {
             window,
             ctx: ctx.clone(),
             fullscreen: AtomicBool::new(false),
             original: Mutex::new(None),
+            reduced: AtomicBool::new(false),
+            placement: Mutex::new(None),
+            mini: Mutex::new(None),
             download: Mutex::new(None),
             feedback: Mutex::new(None),
             input: Mutex::new(None),
-        })))
+        }))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn headless(ctx: &Context) -> Self {
+        Self::new(0, ctx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn preview(&self, state: MiniState) {
+        assert_eq!(self.window(), 0);
+        self.publish(state);
+    }
+
+    pub fn layout(&self, rect: Option<Rect>, scale: f32) {
+        let next = rect
+            .filter(|r| r.is_positive())
+            .map(|r| Placement::pixels(r, scale));
+        let mut current = self.0.placement.lock().unwrap();
+        if *current == next || self.window() == 0 {
+            return;
+        }
+        let pos = next.unwrap_or_default();
+        let flags = if next.is_some() {
+            SWP_SHOWWINDOW
+        } else {
+            SWP_HIDEWINDOW | SWP_NOSIZE | SWP_NOMOVE
+        };
+        // SAFETY: only the UI thread positions this app's own video control.
+        // Its parent and the viewport share a lifetime and client coordinates.
+        let placed = unsafe {
+            SetWindowPos(
+                self.window() as usize as _,
+                std::ptr::null_mut(),
+                pos.x,
+                pos.y,
+                pos.width,
+                pos.height,
+                flags | SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+        };
+        if placed != 0 {
+            *current = next;
+        }
+    }
+
+    pub fn reduced(&self) -> bool {
+        self.0.reduced.load(Ordering::Acquire)
+    }
+
+    pub fn reduce(&self) {
+        if let Some(original) = *self.0.original.lock().unwrap()
+            && self.fullscreen() != original
+        {
+            self.set_fullscreen(original);
+        }
+        self.0.reduced.store(true, Ordering::Release);
+        if let Some(queue) = self.0.input.lock().unwrap().as_mut() {
+            queue.0.clear();
+        }
+        self.0.ctx.request_repaint();
+    }
+
+    pub fn expand(&self) {
+        self.0.reduced.store(false, Ordering::Release);
+        self.0.ctx.request_repaint();
+    }
+
+    pub fn mini_state(&self) -> Option<MiniState> {
+        *self.0.mini.lock().unwrap()
+    }
+
+    pub(super) fn publish(&self, state: MiniState) {
+        let old = self.0.mini.lock().unwrap().replace(state);
+        if old != Some(state) {
+            self.0.ctx.request_repaint();
+        }
+    }
+
+    pub fn command(&self, command: MiniCommand) {
+        if self.reduced()
+            && let Some(queue) = self.0.input.lock().unwrap().as_mut()
+        {
+            let key = match command {
+                MiniCommand::Pause => Input::Play,
+                MiniCommand::Sound => Input::Mute,
+                MiniCommand::Seek(ms) => Input::SeekTo(ms),
+            };
+            queue.push(Signal::Input(key), None);
+        }
     }
     pub fn window(&self) -> u32 {
         self.0.window
@@ -118,6 +277,9 @@ impl Surface {
 
     pub fn finish(&self) {
         if let Some(old) = self.0.original.lock().unwrap().take() {
+            self.layout(None, 1.);
+            self.0.reduced.store(false, Ordering::Release);
+            self.0.mini.lock().unwrap().take();
             if old != self.fullscreen() {
                 self.set_fullscreen(old);
             }
@@ -129,6 +291,10 @@ impl Surface {
 
     pub fn fullscreen(&self) -> bool {
         self.0.fullscreen.load(Ordering::Acquire)
+    }
+    pub fn catalog_fullscreen(&self, value: bool) {
+        *self.0.original.lock().unwrap() = Some(value);
+        self.set_fullscreen(value);
     }
     pub fn set_fullscreen(&self, value: bool) {
         self.0.fullscreen.store(value, Ordering::Release);
@@ -163,7 +329,7 @@ impl Surface {
     pub fn forward(&self, ctx: &Context) -> bool {
         ctx.input(|i| {
             let mut input = self.0.input.lock().unwrap();
-            let Some(queue) = input.as_mut() else {
+            let Some(queue) = input.as_mut().filter(|_| !self.reduced()) else {
                 return false;
             };
             for e in &i.events {
@@ -259,6 +425,48 @@ impl PlaybackOptions {
 mod tests {
     use super::*;
     use eframe::egui::pos2;
+
+    #[test]
+    fn mini_video_is_aligned_to_physical_pixels_at_fractional_dpi() {
+        let rect = Rect::from_min_max(pos2(20., 721.), pos2(162.25, 801.));
+        for (scale, bounds) in [
+            (1., [20, 721, 142, 80]),
+            (1.25, [25, 901, 178, 100]),
+            (1.5, [30, 1082, 213, 120]),
+            (2., [40, 1442, 285, 160]),
+        ] {
+            let p = Placement::pixels(rect, scale);
+            assert_eq!([p.x, p.y, p.width, p.height], bounds);
+        }
+    }
+
+    #[test]
+    fn reduction_survives_autoplay_but_drops_commands_for_the_previous_part() {
+        let ctx = Context::default();
+        let host = Surface::headless(&ctx);
+        host.begin(true);
+        let first = host.listen();
+        assert!(host.fullscreen());
+        host.reduce();
+        assert!(!host.fullscreen());
+        assert!(!host.forward(&ctx));
+        host.publish(MiniState {
+            live: true,
+            ..Default::default()
+        });
+        host.command(MiniCommand::Pause);
+        assert_eq!(host.0.input.lock().unwrap().as_ref().unwrap().0.len(), 1);
+        drop(first);
+        assert!(host.reduced() && host.mini_state().is_none());
+        let _second = host.listen();
+        assert!(host.0.input.lock().unwrap().as_ref().unwrap().0.is_empty());
+        host.catalog_fullscreen(true);
+        host.expand();
+        assert!(host.forward(&ctx));
+        host.reduce();
+        host.finish();
+        assert!(host.fullscreen() && !host.reduced());
+    }
 
     #[test]
     fn side_buttons_seek_once_per_press() {

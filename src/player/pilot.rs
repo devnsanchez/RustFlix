@@ -55,7 +55,8 @@ impl Transport<'_> {
                 Ok(json!({
                     "title":self.title, "next_title":self.options.next_title, "live":self.options.live,
                     "embedded":self.options.surface.as_ref().is_some_and(|s|p.number(c"wid")==Some(f64::from(s.window()))),
-                    "pointer_ready":self.options.surface.as_ref().is_some_and(|s|s.listening()) && self.size.0 > 0.,
+                    "reduced":self.options.surface.as_ref().is_some_and(|s|s.reduced()),
+                    "pointer_ready":self.options.surface.as_ref().is_some_and(|s|s.listening() && !s.reduced()) && self.size.0 > 0.,
                     "pointer_events":self.pointer_events, "pointer_actions":self.pointer_actions,
                     "control_count":self.hits.len(),
                     "previous_title":self.options.previous_title,"download_available":self.options.download_available,
@@ -93,7 +94,11 @@ impl Transport<'_> {
             "player.mute" => set(c"mute", flag()?),
             "player.fullscreen" => {
                 if let Some(host) = &self.options.surface {
-                    host.set_fullscreen(a["enabled"].as_bool().ok_or("Booléen requis.")?);
+                    let enabled = a["enabled"].as_bool().ok_or("Booléen requis.")?;
+                    if enabled && host.reduced() {
+                        host.expand();
+                    }
+                    host.set_fullscreen(enabled);
                     Ok(json!({"accepted":true}))
                 } else {
                     set(c"fullscreen", flag()?)

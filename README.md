@@ -20,13 +20,19 @@ Pour lire vos médias, connectez votre compte Plex et sélectionnez un serveur a
 
 L’application utilise Rust, egui, OpenGL et libmpv. Elle communique directement avec Plex et le serveur, sans navigateur intégré. Le serveur peut être distant et le moteur de lecture est inclus.
 
+### Lecteur réduit dans la version 1.7.0
+
+Sélectionnez la **flèche en haut à gauche** de la vidéo pour afficher le lecteur en bas de RustFlix. Vous pouvez alors rechercher un film, parcourir une saison ou ouvrir les réglages pendant que la vidéo continue. Le lecteur reste réduit au passage à l’épisode suivant ou au changement de chaîne.
+
+Le bandeau permet de mettre en pause, de couper le son et de changer de titre ou de chaîne dans la file. Sur une vidéo à la demande, sélectionnez un passage sur la barre de progression si le média le permet. Cliquez sur l’image, le titre ou **Agrandir** pour retrouver le grand lecteur. Utilisez la **croix du lecteur** pour arrêter la lecture avant de lancer un autre média ou de changer de profil ou de serveur.
+
 ### TV en direct dans la version 1.6.1
 
 ![Les 37 chaînes gratuites de RustFlix, la recherche par nom, les catégories et le bouton Tuner Plex](docs/apercus/television.png)
 
 Avec un profil Plex non restreint, ouvrez **Parcourir → TV en direct** ou cliquez sur **TV en direct** dans **Mes serveurs**. Retrouvez les mêmes chaînes sur tous vos serveurs, même si aucun tuner n’est configuré. Le catalogue est intégré à RustFlix. Seule la lecture nécessite une connexion au diffuseur.
 
-Recherchez une chaîne par nom ou filtrez par catégorie. Sélectionnez sa carte pour la regarder dans le lecteur habituel. Utilisez les commandes précédente et suivante ou **Ctrl + ←** et **Ctrl + →** pour changer de chaîne dans l’ordre du catalogue. La flèche de retour arrête le direct.
+Recherchez une chaîne par nom ou filtrez par catégorie. Sélectionnez sa carte pour la regarder dans le lecteur habituel. Utilisez les commandes précédente et suivante ou, dans le grand lecteur, **Ctrl + ←** et **Ctrl + →** pour changer de chaîne dans l’ordre du catalogue.
 
 La [sélection de 37 chaînes francophones](docs/apercus/television-sans-serveur.png) comprend notamment France 24, BFMTV, TV5MONDE Info, Euronews et des télévisions locales. La disponibilité dépend du diffuseur, du pays et des droits de chaque programme. La sélection couvre une partie de la TNT et exclut les bouquets payants.
 
@@ -48,11 +54,11 @@ Cliquez sur le **logo rouge** en haut à gauche pour revenir en haut de l’accu
 
 ![Commandes compactes du lecteur sur un épisode fictif de Rivages](docs/apercus/lecteur.png)
 
-Pendant la lecture, les mêmes boutons permettent de **reculer de 10 secondes** ou **d’avancer de 30 secondes**. Les flèches de changement de titre s’affichent quand la file contient un titre précédent ou suivant.
+Dans le grand lecteur, les mêmes boutons permettent de **reculer de 10 secondes** ou **d’avancer de 30 secondes**. En mode réduit, ils parcourent de nouveau l’historique des pages. Les flèches de changement de titre s’affichent quand la file contient un titre précédent ou suivant.
 
 ![Menu Options du lecteur avec piste audio, sous-titres, chapitres, vitesse et téléchargement](docs/apercus/options.png)
 
-La **roue dentée** ouvre les options disponibles pour le titre. La flèche de ce menu revient aux options. Celle en haut à gauche de la vidéo arrête la lecture et revient au catalogue.
+La **roue dentée** ouvre les options disponibles pour le titre. La flèche de ce menu revient aux options.
 
 ### Nouveautés de la version 1.5.0
 
@@ -247,7 +253,7 @@ Les deux vues suivantes illustrent les commandes d’une version antérieure du 
 
 ## Commandes du lecteur
 
-RustFlix affiche la lecture dans la fenêtre du catalogue au moyen de libmpv. La flèche en haut à gauche arrête la lecture et revient à la page précédente. **Précédent** et **Suivant** changent d’épisode ou de titre dans la même file. L’historique de file conserve au maximum 128 titres en mémoire.
+RustFlix affiche la lecture dans la fenêtre du catalogue au moyen de libmpv. À partir de la version 1.7.0, la flèche en haut à gauche réduit le lecteur. La croix en haut à droite de la vidéo arrête la lecture. **Précédent** et **Suivant** changent d’épisode ou de titre dans la même file. L’historique de file conserve au maximum 128 titres en mémoire.
 
 **Réglages → Audio et sous-titres → Stéréo avec dialogues renforcés** est activé par défaut pour les casques et les enceintes stéréo. RustFlix répartit le canal central des pistes 5.1 ou 7.1 entre les deux côtés, le renforce d’environ 6 dB par rapport au mixage stéréo standard et limite les pics. Les pistes déjà stéréo gardent leur équilibre gauche/droite. Pour utiliser des enceintes multicanales, décocher cette option avant de lancer le film. La fiche du film indique le nombre de canaux annoncé par Plex quand il est disponible. Le menu audio du lecteur affiche la piste source choisie.
 
@@ -255,7 +261,7 @@ Déplacer la souris pour afficher les commandes. Un clic sur l’image met en pa
 
 En bas à droite, ouvrez la roue dentée pour changer de piste audio ou de sous-titres, choisir un chapitre, régler la vitesse ou télécharger le titre si le serveur le permet. Les réglages de taille du texte, de synchronisation et de vitesse s’appliquent à la lecture en cours. Cliquer sur une valeur entre **−** et **+** rétablit sa valeur par défaut. Les sous-titres enregistrés comme images peuvent conserver leur taille d’origine. La TV en direct ne propose ni déplacement dans la vidéo ni vitesse variable.
 
-| Action | Raccourci |
+| Action dans le grand lecteur | Raccourci |
 |---|---|
 | Lecture ou pause | Espace |
 | Reculer de 10 secondes ou avancer de 30 secondes | ← ou →, ou boutons latéraux de la souris |
@@ -263,7 +269,7 @@ En bas à droite, ouvrez la roue dentée pour changer de piste audio ou de sous-
 | Plein écran | F ou F11 |
 | Parcourir les sous-titres | J ou Maj + J |
 | Choisir dans un menu ouvert | ↑ et ↓ puis Entrée |
-| Fermer le menu, sortir du plein écran ou quitter le lecteur | Échap |
+| Fermer le menu, sortir du plein écran ou réduire le lecteur | Échap |
 | Titre précédent ou suivant | Ctrl + ← ou Ctrl + → |
 | Arrêter la lecture et la file | Q |
 
@@ -367,7 +373,7 @@ La commande `rustpilot luma grid.get` lit les quatre lignes de l’accueil. Pour
 
 La commande `state` expose le menu dans `navigation`, la file, les permissions et le transfert courant. Le champ `theme` indique les couleurs RGBA du fond et de la barre du haut (champ `sidebar`). `custom_frame` indique si Windows a accepté les couleurs de la barre de titre et de la bordure de RustFlix. Sur l’accueil, `catalog.page group=recentMovies` et `catalog.page group=recentShows` lisent les deux rangées. Pendant une lecture, `player.state` indique si le moteur utilise la fenêtre de RustFlix (`embedded`). Les actions `player.previous`, `player.next`, `player.stop` et `player.download` correspondent aux commandes du lecteur. Après une opération asynchrone, relire `state` pour vérifier la fin de l’opération et les erreurs éventuelles.
 
-Dans `player.state`, `pointer_ready` indique que le lecteur est prêt à recevoir la souris. `control_count` donne le nombre de zones de commande actuellement affichées. Il revient à zéro quand elles disparaissent. Les compteurs `pointer_events` et `pointer_actions` indiquent les événements avec position traités et les actions reconnues sur la partie en cours. Ils sont réinitialisés à chaque partie. Aucune coordonnée n’est transmise à RustPilot.
+Dans `player.state`, `reduced` indique que le bandeau est actif. `pointer_ready` indique que le grand lecteur est prêt à recevoir la souris. `control_count` donne le nombre de zones de commande de la vidéo et revient à zéro en mode réduit. Les compteurs `pointer_events` et `pointer_actions` indiquent les événements avec position traités et les actions reconnues sur la partie en cours. Ils sont réinitialisés à chaque partie. Aucune coordonnée n’est transmise à RustPilot.
 
 ## Licence du code original
 
