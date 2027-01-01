@@ -80,7 +80,7 @@ impl ReadAhead {
             }
         } else {
             Self {
-                seconds: 30,
+                seconds: 60,
                 mib: 128,
             }
         }
@@ -288,7 +288,9 @@ impl Player {
         let timeout = if options.live {
             c"55"
         } else if options.distant_vod() {
-            c"35"
+            // A 30 s upstream read can be followed by a validated range
+            // request or one more read on the same connection.
+            c"65"
         } else {
             c"15"
         };
@@ -1041,7 +1043,7 @@ mod tests {
 
     #[test]
     fn read_ahead_is_bounded_and_only_extends_remote_on_demand_playback() {
-        for (small, local, distant) in [(false, (10, 64), (30, 128)), (true, (6, 24), (12, 24))] {
+        for (small, local, distant) in [(false, (10, 64), (60, 128)), (true, (6, 24), (12, 24))] {
             let mut opts = PlaybackOptions {
                 small_cache: small,
                 ..Default::default()

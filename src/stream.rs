@@ -14,6 +14,8 @@ use std::{
 };
 use uuid::Uuid;
 
+const MAX_RESUMES: u8 = 4;
+
 pub struct Stream {
     url: String,
     stop: Arc<Signal>,
@@ -235,9 +237,10 @@ impl Relay {
         (&*local()?).write_all(&headers)?;
         if !head && !unsatisfied {
             let mut chunk = [0; 65536];
-            let expected = response.content_length();
+            let mut expected = response.content_length();
             let mut sent = 0;
-            let mut retried = false;
+            let mut resumes = 0;
+            let mut waited = false;
             loop {
                 let failure = match response.read(&mut chunk) {
                     Ok(0) if expected.is_some_and(|len| sent < len) => {
@@ -247,17 +250,37 @@ impl Relay {
                     Ok(n) => {
                         (&*local()?).write_all(&chunk[..n])?;
                         sent += n as u64;
+                        waited = false;
                         continue;
                     }
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                     Err(e) => e,
                 };
-                // Retry a truncated body just once, never a local write failure.
-                if retried || sent == 0 || peer.strong_count() == 0 {
+                // Every replacement must itself make progress. Never retry
+                // a local write, a stopped session or a changed revision.
+                if sent == 0 || peer.strong_count() == 0 {
+                    return Err(failure);
+                }
+                // A blocking body read expires after 30 s. Without a usable
+                // validator we cannot splice another response. Give the same
+                // connection one more read interval, only for a remote stall.
+                if !waited
+                    && self.server.is_remote()
+                    && read_timed_out(&failure)
+                    && Segment::identify(response.status(), response.headers()).is_none()
+                {
+                    waited = true;
+                    continue;
+                }
+                if resumes == MAX_RESUMES {
                     return Err(failure);
                 }
                 response = self.resume(response, sent).ok_or(failure)?;
-                retried = true;
+                // The new Content-Range already incorporates the previous
+                // offset. Count bytes relative to this response from now on.
+                expected = response.content_length();
+                sent = 0;
+                resumes += 1;
             }
             // Without a length, the player needs EOF to consume the response.
             // Send it before finish() waits for the client to disconnect.
@@ -288,6 +311,14 @@ impl Relay {
             && Segment::identify(reply.status(), reply.headers())? == rest)
             .then_some(reply)
     }
+}
+
+fn read_timed_out(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::TimedOut
+        || error
+            .get_ref()
+            .and_then(|e| e.downcast_ref::<reqwest::Error>())
+            .is_some_and(reqwest::Error::is_timeout)
 }
 
 // Give the client time to consume the final bytes before closing the socket.
@@ -395,20 +426,32 @@ mod tests {
         headers
     }
 
-    fn mock(reply: &'static str) -> (Stream, JoinHandle<String>) {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    fn upstream_listener() -> TcpListener {
+        TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, 0))
+            .or_else(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))
+            .unwrap()
+    }
+
+    fn mock_source(reply: &'static str) -> (Server, JoinHandle<String>) {
+        let listener = upstream_listener();
         let base = format!("http://{}", listener.local_addr().unwrap());
-        let stream = Stream::open(Server::local(&base, "fictional"), PART.into()).unwrap();
+        let server = Server::local(&base, "fictional");
         let worker = thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
             socket.set_read_timeout(Some(WAIT)).unwrap();
             let request = read_headers(&mut BufReader::new(&socket));
             let reply = reply.replacen("\r\n", "\r\nConnection: close\r\n", 1);
             socket.write_all(reply.as_bytes()).unwrap();
+            socket.shutdown(Shutdown::Write).unwrap();
             finish(&socket);
             request.to_ascii_lowercase()
         });
-        (stream, worker)
+        (server, worker)
+    }
+
+    fn mock(reply: &'static str) -> (Stream, JoinHandle<String>) {
+        let (server, worker) = mock_source(reply);
+        (Stream::open(server, PART.into()).unwrap(), worker)
     }
 
     #[test]
@@ -487,6 +530,24 @@ mod tests {
         assert!(!request.contains("ignored"));
     }
 
+    fn accept_request(listener: &TcpListener) -> (TcpStream, String) {
+        listener.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + WAIT;
+        let socket = loop {
+            match listener.accept() {
+                Ok((socket, _)) => break socket,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline => {
+                    thread::sleep(Duration::from_millis(2))
+                }
+                Err(e) => panic!("missing request: {e}"),
+            }
+        };
+        socket.set_nonblocking(false).unwrap();
+        socket.set_read_timeout(Some(WAIT)).unwrap();
+        let request = read_headers(&mut BufReader::new(&socket));
+        (socket, request.to_ascii_lowercase())
+    }
+
     #[test]
     fn interrupted_playback_resumes_only_the_exact_remaining_bytes() {
         for (start, tail, expected) in [
@@ -517,9 +578,7 @@ mod tests {
             ),
             (3, "200 OK\r\nETag: \"v1\"", false),
         ] {
-            let listener = TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, 0))
-                .or_else(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))
-                .unwrap();
+            let listener = upstream_listener();
             let base = format!("http://{}", listener.local_addr().unwrap());
             let stream = Stream::open(Server::local(&base, "fictional"), PART.into()).unwrap();
             let (received, prefix) = mpsc::channel();
@@ -530,23 +589,7 @@ mod tests {
                     "206 Partial Content\r\nContent-Range: bytes 3-7/20"
                 };
                 let send = |status: &str, body: &str, size: usize| {
-                    listener.set_nonblocking(true).unwrap();
-                    let deadline = Instant::now() + WAIT;
-                    let mut socket = loop {
-                        match listener.accept() {
-                            Ok((socket, _)) => break socket,
-                            Err(e)
-                                if e.kind() == io::ErrorKind::WouldBlock
-                                    && Instant::now() < deadline =>
-                            {
-                                thread::sleep(Duration::from_millis(2))
-                            }
-                            Err(e) => panic!("missing request: {e}"),
-                        }
-                    };
-                    socket.set_nonblocking(false).unwrap();
-                    socket.set_read_timeout(Some(WAIT)).unwrap();
-                    let request = read_headers(&mut BufReader::new(&socket));
+                    let (mut socket, request) = accept_request(&listener);
                     write!(socket, "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {size}\r\n\r\n{body}").unwrap();
                     if body.len() < size {
                         // Cut the upstream socket only once the player has
@@ -555,7 +598,7 @@ mod tests {
                         socket.shutdown(Shutdown::Write).unwrap();
                     }
                     finish(&socket);
-                    request.to_ascii_lowercase()
+                    request
                 };
                 send(&format!("{first}\r\nETag: \"v1\""), "ab", 5);
                 let request = send(tail, "cde", 3);
@@ -582,6 +625,108 @@ mod tests {
                 assert_eq!(body, b"ab");
             }
         }
+    }
+
+    #[test]
+    fn repeated_cuts_require_progress_same_file_and_a_bounded_retry_count() {
+        const DATA: &str = "abcdefghijk";
+        for (pieces, changed, expected) in [
+            (&[2, 1, 8][..], false, "abcdefghijk"),
+            (&[2, 1, 4, 2, 2], false, "abcdefghijk"),
+            (&[2, 1, 4, 2, 1], false, "abcdefghij"), // fifth cut
+            (&[2, 0], false, "ab"),                  // no progress
+            (&[2, 1, 8], true, "abc"),               // changed on second retry
+        ] {
+            let listener = upstream_listener();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            let stream = Stream::open(Server::local(&base, "fictional"), PART.into()).unwrap();
+            let (received, prefix) = mpsc::channel();
+            let upstream = thread::spawn(move || {
+                let mut offset = 0;
+                for (i, &size) in pieces.iter().enumerate() {
+                    let (mut socket, request) = accept_request(&listener);
+                    let first = 3 + offset;
+                    assert!(request.contains(&format!("range: bytes={first}-13\r\n")));
+                    if i != 0 {
+                        assert!(request.contains("if-range: \"v1\""));
+                    }
+                    let tag = if changed && i == 2 { "v2" } else { "v1" };
+                    let rest = &DATA[offset..];
+                    write!(
+                        socket,
+                        "HTTP/1.1 206 Partial Content\r\nConnection: close\r\n\
+                        Content-Range: bytes {first}-13/20\r\nETag: \"{tag}\"\r\n\
+                        Content-Length: {}\r\n\r\n{}",
+                        rest.len(),
+                        &rest[..size]
+                    )
+                    .unwrap();
+                    if size > 0 && size < rest.len() {
+                        prefix.recv_timeout(WAIT).unwrap();
+                    }
+                    socket.shutdown(Shutdown::Write).unwrap();
+                    finish(&socket);
+                    offset += size;
+                }
+                listener
+            });
+            let mut reply = client()
+                .get(stream.url())
+                .header(header::RANGE, "bytes=3-13")
+                .send()
+                .unwrap();
+            let mut body = Vec::new();
+            for &size in pieces {
+                if size == 0 || body.len() + size == DATA.len() {
+                    break;
+                }
+                let pos = body.len();
+                body.resize(pos + size, 0);
+                reply.read_exact(&mut body[pos..]).unwrap();
+                received.send(()).unwrap();
+            }
+            let result = reply.read_to_end(&mut body);
+            assert_eq!(result.is_ok(), expected == DATA, "{pieces:?} {result:?}");
+            assert_eq!(body, expected.as_bytes());
+            let listener = upstream.join().unwrap();
+            assert_eq!(
+                listener.accept().unwrap_err().kind(),
+                io::ErrorKind::WouldBlock
+            );
+        }
+    }
+
+    #[test]
+    fn a_timed_out_read_can_continue_on_the_same_unvalidated_response() {
+        let listener = upstream_listener();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (resume, wait) = mpsc::channel();
+        let upstream = thread::spawn(move || {
+            let (mut socket, _) = accept_request(&listener);
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nab")
+                .unwrap();
+            wait.recv_timeout(WAIT).unwrap();
+            socket.write_all(b"cd").unwrap();
+            finish(&socket);
+        });
+        // The client timeout applies to each blocking read, not the whole film.
+        let mut reply = Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_millis(500))
+            .build()
+            .unwrap()
+            .get(url)
+            .send()
+            .unwrap();
+        let mut bytes = [0; 4];
+        reply.read_exact(&mut bytes[..2]).unwrap();
+        assert!(read_timed_out(&reply.read(&mut bytes[2..]).unwrap_err()));
+        resume.send(()).unwrap();
+        reply.read_exact(&mut bytes[2..]).unwrap();
+        assert_eq!(&bytes, b"abcd");
+        drop(reply);
+        upstream.join().unwrap();
     }
 
     #[test]
@@ -630,30 +775,31 @@ mod tests {
 
     #[test]
     fn close_delimited_response_signals_eof_before_waiting_for_client() {
-        let (stream, upstream) =
-            mock("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nend\r\n0\r\n\r\n");
-        let url = reqwest::Url::parse(stream.url()).unwrap();
-        let host = format!("127.0.0.1:{}", url.port().unwrap());
-        let mut socket = TcpStream::connect(&host).unwrap();
+        let (server, upstream) = mock_source(
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nend\r\n0\r\n\r\n",
+        );
+        let listener = upstream_listener();
+        let host = listener.local_addr().unwrap();
+        let mut socket = TcpStream::connect(host).unwrap();
         socket.set_read_timeout(Some(WAIT)).unwrap();
-        write!(
-            socket,
-            "GET {} HTTP/1.1\r\nHost: {host}\r\n\r\n",
-            url.path()
-        )
-        .unwrap();
+        let peer = Arc::new(listener.accept().unwrap().0);
+        write!(socket, "GET /stream HTTP/1.1\r\nHost: {host}\r\n\r\n").unwrap();
+        let relay = Relay {
+            server,
+            path: PART.into(),
+            host: host.to_string(),
+            route: "/stream".into(),
+        };
+        // Keep both sockets open without ever calling finish(). Only serve()
+        // can send EOF, independent of how fast Windows delivers the FIN.
+        relay.serve(&Arc::downgrade(&peer)).unwrap();
         let mut client = BufReader::new(socket);
         assert!(read_headers(&mut client).starts_with("HTTP/1.1 200"));
         let mut body = [0; 3];
         client.read_exact(&mut body).unwrap();
         assert_eq!(&body, b"end");
-        // Keep the client's write side open. It must see EOF before the
-        // relay's 750 ms grace period, independent of thread teardown.
-        client
-            .get_ref()
-            .set_read_timeout(Some(Duration::from_millis(500)))
-            .unwrap();
         assert_eq!(client.read(&mut body).unwrap(), 0);
+        drop(peer);
         drop(client);
         upstream.join().unwrap();
     }
