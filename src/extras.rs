@@ -389,10 +389,14 @@ impl Luma {
     }
 
     pub(super) fn launch(&mut self, item: &Value, restart: bool) {
+        self.start_queue(self.title_queue(item, restart));
+    }
+
+    pub(super) fn title_queue(&self, item: &Value, restart: bool) -> Queue {
         if self.view.mode == "file" {
-            self.start_queue(Queue::single(item, restart));
+            Queue::single(item, restart)
         } else {
-            self.start_queue(Queue::single(&self.selected(item), restart));
+            Queue::single(&self.selected(item), restart)
         }
     }
     pub(super) fn download_problem(&self) -> &'static str {
@@ -745,20 +749,10 @@ impl Luma {
                         v.term = value(item, "key").to_owned();
                         self.open(v, true);
                     }
-                    if button(ui, b, "tune", "Direct", PLAY, true) {
-                        if !self.playing.is_empty() {
-                            self.error = "Arrêtez la lecture en cours.".into();
-                        } else if let Some(s) = self.server.clone() {
-                            self.error.clear();
-                            self.playing = text.clone();
-                            self.api.live(
-                                s,
-                                self.view.id.clone(),
-                                value(item, "number").into(),
-                                text,
-                                self.settings.clone(),
-                            );
-                        }
+                    if button(ui, b, "tune", "Direct", PLAY, true)
+                        && let Err(message) = self.play_tuner(value(item, "number"), text)
+                    {
+                        self.error = message;
                     }
                 }
                 "choose-list" => {

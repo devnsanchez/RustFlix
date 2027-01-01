@@ -20,7 +20,7 @@ struct TvControls {
     previous: Arc<AtomicBool>,
 }
 
-fn channel_index(channels: &[Channel], id: &str) -> Option<usize> {
+pub(crate) fn channel_index(channels: &[Channel], id: &str) -> Option<usize> {
     let mut matches = channels.iter().enumerate().filter(|(_, c)| c.id == id);
     let (index, _) = matches.next()?;
     (!id.is_empty() && matches.next().is_none()).then_some(index)
@@ -30,10 +30,9 @@ impl Service {
     pub fn tv(
         &self,
         channels: Arc<[Channel]>,
-        id: &str,
+        start: usize,
         options: PlaybackOptions,
     ) -> Result<(), String> {
-        let start = channel_index(&channels, id).ok_or("Chaîne inconnue.")?;
         if self.playing.swap(true, Ordering::AcqRel) {
             return Err("Une lecture est déjà en cours.".into());
         }

@@ -11,6 +11,15 @@ impl Luma {
         let origin = self.playback_page.take();
         self.playing.clear();
         self.can_skip = false;
+        if let Some(next) = self.replacement.take() {
+            if let Err(message) = self.begin_selection(next) {
+                self.error = message;
+            } else if matches!(end, Update::End(false)) {
+                self.error =
+                    "Plex n’a pas confirmé votre progression sur le titre précédent.".into();
+            }
+            return;
+        }
         // A refresh resets the query, the selected result and pending page requests.
         // Only refresh the original page when returning from the large player.
         if matches!(end, Update::End(_))
@@ -47,7 +56,7 @@ impl Luma {
                 let bar = ui.max_rect();
                 ui.painter()
                     .hline(bar.x_range(), bar.top(), Stroke::new(1_f32, LINE));
-                let state = host.mini_state();
+                let state = host.mini_state().filter(|_| self.replacement.is_none());
                 let compact = bar.width() < 700.;
                 let padding = if compact { 10. } else { 20. };
                 let y = bar.center().y;
@@ -57,7 +66,7 @@ impl Luma {
                 host.layout(state.map(|_| video), ctx.pixels_per_point());
                 let close = area(bar.right() - padding - 38., y - 20., 38., 40.);
                 if tool(ui, close, "Arrêter la lecture", "\u{E711}") {
-                    self.api.interrupt(false);
+                    self.stop_playback();
                 }
                 let width = if compact { 40. } else { 120. };
                 let expand = area(close.left() - width - 8., y - 20., width, 40.);
@@ -193,6 +202,7 @@ fn mini_info(ui: &mut Ui, info: Rect, title: &str, state: Option<MiniState>, hos
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn with_player(test: impl FnOnce(&Context, &mut Luma, &Surface)) {
         let ctx = Context::default();
@@ -210,6 +220,133 @@ mod tests {
         test(&ctx, &mut app, &host);
         drop(app);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn latest_selection_wins_even_if_the_previous_worker_already_released_its_lock() {
+        use std::{
+            io::{BufRead, BufReader, Write},
+            net::TcpListener,
+            thread,
+        };
+
+        with_player(|ctx, app, host| {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            app.server = Some(Server::local(
+                &format!("http://127.0.0.1:{}", address.port()),
+                "demo",
+            ));
+            app.serial += 1;
+            app.view = View::new("section", "Films");
+            let b = json!({"kind":"movie","title":"B","id":"2"});
+            let c = json!({"kind":"movie","title":"C","id":"3"});
+            app.data = Arc::new(json!({"items":[b,c]}));
+            app.launch(&b, false);
+            app.pilot_request("player.play", &json!({"id":"3"}), ctx)
+                .unwrap();
+            app.api
+                .send_test_update(Ok(Update::Playing("Ancienne file".into(), true)));
+            app.messages(ctx);
+            assert_eq!(app.playing, "C");
+            assert!(app.replacement.is_some() && host.reduced() && !app.can_skip);
+            assert!(!app.api.playing.load(Ordering::Acquire));
+            assert!(app.pilot_request("player.next", &json!({}), ctx).is_err());
+            assert!(
+                app.pilot_request("player.previous", &json!({}), ctx)
+                    .is_err()
+            );
+
+            app.api.send_test_update(Ok(Update::End(true)));
+            app.messages(ctx);
+            assert!(app.replacement.is_none() && !host.reduced());
+            assert_eq!(app.playback_page, Some(app.serial));
+            assert!(!app.loading && app.error.is_empty());
+            // Hold the metadata response until Stop. No stream reaches a decoder.
+            listener.set_nonblocking(true).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(8);
+            let mut socket = loop {
+                if let Ok((socket, _)) = listener.accept() {
+                    break socket;
+                }
+                assert!(Instant::now() < deadline);
+                thread::sleep(Duration::from_millis(10));
+            };
+            socket.set_nonblocking(false).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            let mut lines = BufReader::new(&socket).lines().map(Result::unwrap);
+            assert!(
+                lines
+                    .next()
+                    .unwrap()
+                    .starts_with("GET /library/metadata/3 ")
+            );
+            for line in lines {
+                if line.is_empty() {
+                    break;
+                }
+            }
+            host.reduce();
+            app.stop_playback();
+            socket
+                .write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .unwrap();
+            while !app.playing.is_empty() {
+                assert!(Instant::now() < deadline);
+                thread::sleep(Duration::from_millis(10));
+                app.messages(ctx);
+            }
+            assert!(app.error.is_empty() && !app.api.playing.load(Ordering::Acquire));
+        });
+    }
+
+    #[test]
+    fn invalid_or_unavailable_choices_do_not_interrupt_a_video() {
+        with_player(|ctx, app, host| {
+            let item = json!({"kind":"movie","title":"B","id":"2"});
+            app.data = Arc::new(item.clone());
+            let play = json!({"id":"2"});
+            assert!(app.pilot_request("player.play", &play, ctx).is_err());
+            app.view = View::new("file", "B");
+            app.extra.root = Some(app.prefs.with_file_name("offline"));
+            app.extra.editing = true;
+            app.launch(&item, false);
+            assert!(app.replacement.is_none());
+            app.extra.editing = false;
+            app.launch(&json!({"kind":"movie","id":""}), false);
+            assert!(app.play_tv("inconnue").is_err());
+            app.info = json!({"profileRestricted":true});
+            assert!(app.play_tv(crate::tv_channels::CHANNELS[0].id).is_err());
+            assert!(app.replacement.is_none() && host.reduced());
+            assert_eq!(app.playing, "Rivages · Épisode 1");
+        });
+    }
+
+    #[test]
+    fn stop_cancels_pending_video_tv_and_tuner_even_after_navigation() {
+        with_player(|ctx, app, host| {
+            app.view = View::new("file", "B");
+            app.extra.root = Some(app.prefs.with_file_name("offline"));
+            app.launch(&json!({"kind":"movie","title":"B","id":"2"}), false);
+            assert!(app.replacement.is_some());
+            assert_eq!(app.playing, "B");
+            let channel = &crate::tv_channels::CHANNELS[0];
+            app.play_tv(channel.id).unwrap();
+            assert_eq!(app.playing, channel.name);
+            app.server = Some(Server::local("http://127.0.0.1:0", "demo"));
+            app.view = View::new("channels", "TV").with_id("tv.plex.providers.epg.xmltv:12");
+            app.play_tuner("46.3", "Direct".into()).unwrap();
+            assert_eq!(app.playing, "Direct");
+            app.pilot_request("player.stop", &json!({}), ctx).unwrap();
+            app.api.send_test_update(Ok(Update::TvEnded));
+            app.messages(ctx);
+            assert!(app.playing.is_empty() && app.replacement.is_none());
+            assert!(!app.api.playing.load(Ordering::Acquire) && host.reduced());
+        });
     }
 
     #[test]

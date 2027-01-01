@@ -482,35 +482,6 @@ impl Luma {
         self.notifications(ui, stage);
     }
 
-    pub(super) fn start_queue(&mut self, queue: Queue) {
-        if self.extra.protection.is_some() || (self.extra.editing && self.view.mode == "file") {
-            self.error = "Attendez la fin de la modification de la copie locale.".to_owned();
-            return;
-        }
-        if !self.playing.is_empty() {
-            self.error = "Arrêtez le média en cours avant de lancer une autre lecture.".into();
-            return;
-        }
-        let source = if self.view.mode == "file" {
-            self.extra.root.clone().map(Source::Files)
-        } else {
-            self.server.clone().map(Source::Remote)
-        };
-        let Some(source) = source else { return };
-        let Some(first) = queue.first() else { return };
-        self.error.clear();
-        self.playing = first.title.clone();
-        let options = PlaybackOptions {
-            download_available: self.extra.root.is_some()
-                && self.server.as_ref().is_some_and(Server::can_download),
-            ..self.settings.clone()
-        };
-        if let Some(surface) = &options.surface {
-            surface.begin(options.fullscreen);
-        }
-        self.api.play(source, queue, options);
-    }
-
     fn feature(&mut self, ui: &mut Ui, m: &Value, details: bool) {
         let width = ui.available_width();
         let height = if details {

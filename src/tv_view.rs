@@ -2,7 +2,7 @@
 use super::*;
 use crate::tv_channels::Channel;
 
-const RESTRICTED: &str = "TV gratuite indisponible pour ce profil.";
+pub(super) const RESTRICTED: &str = "TV gratuite indisponible pour ce profil.";
 const GAP: f32 = 12.;
 
 #[derive(Clone, Default)]
@@ -17,26 +17,6 @@ enum Action {
 }
 
 impl Luma {
-    pub(super) fn play_tv(&mut self, id: &str) -> Result<(), String> {
-        if self.tv_restricted() {
-            return Err(RESTRICTED.into());
-        }
-        if !self.playing.is_empty() {
-            return Err("Arrêtez la lecture en cours avant de regarder la TV.".into());
-        }
-        let channel = self
-            .tv_channels
-            .iter()
-            .find(|c| c.id == id)
-            .ok_or("Chaîne inconnue.")?;
-        self.api
-            .tv(self.tv_channels.clone(), id, self.settings.clone())?;
-        self.error.clear();
-        self.playing = channel.name.to_owned();
-        self.can_skip = self.tv_channels.len() > 1;
-        Ok(())
-    }
-
     pub(super) fn tv_ui(&mut self, ui: &mut Ui) {
         let id = ui.make_persistent_id(("tv-filters", self.serial));
         let mut filters = ui.data(|d| d.get_temp::<Filters>(id)).unwrap_or_default();

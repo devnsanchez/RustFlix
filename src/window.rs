@@ -40,6 +40,8 @@ mod navigation;
 mod people_ui;
 #[path = "pilot.rs"]
 mod pilot;
+#[path = "playback_selection.rs"]
+mod playback_selection;
 #[path = "recommendations_ui.rs"]
 mod recommendations_ui;
 #[path = "tv_view.rs"]
@@ -120,6 +122,7 @@ pub struct Luma {
     windows: windows_options::Options,
     playing: String,
     playback_page: Option<u64>,
+    replacement: Option<playback_selection::Selection>,
     can_skip: bool,
     closing: Option<Instant>,
     benchmark: Option<Instant>,
@@ -219,6 +222,7 @@ impl Luma {
             tnt_file: None,
             playing: String::new(),
             playback_page: None,
+            replacement: None,
             can_skip: false,
             closing: None,
             benchmark: None,
@@ -618,8 +622,10 @@ impl Luma {
                     continue;
                 }
                 Ok(Update::Playing(title, more)) => {
-                    self.playing = title;
-                    self.can_skip = more;
+                    if self.replacement.is_none() {
+                        self.playing = title;
+                        self.can_skip = more;
+                    }
                     continue;
                 }
                 Ok(end @ (Update::TvEnded | Update::End(_) | Update::PlaybackFailed(_))) => {
@@ -1195,7 +1201,7 @@ impl eframe::App for Luma {
             if let Some(task) = &self.extra.protection {
                 task.cancel();
             }
-            self.api.interrupt(false);
+            self.stop_playback();
             let _ = self.cancel_downloads(None);
             self.closing.get_or_insert_with(Instant::now);
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
@@ -1261,7 +1267,7 @@ impl eframe::App for Luma {
                                 false,
                             )
                         {
-                            self.api.interrupt(false);
+                            self.stop_playback();
                         }
                     });
                 return;

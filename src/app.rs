@@ -837,6 +837,7 @@ impl Service {
 
 #[path = "tv_playback.rs"]
 mod tv_playback;
+pub(crate) use tv_playback::channel_index;
 
 #[cfg(test)]
 #[path = "../qa/server_choice.rs"]

@@ -26,6 +26,7 @@ struct Host {
     reduced: AtomicBool,
     placement: Mutex<Option<Placement>>,
     mini: Mutex<Option<MiniState>>,
+    sound: Mutex<Option<(f64, bool)>>,
     download: Mutex<Option<Value>>,
     feedback: Mutex<Option<String>>,
     input: Mutex<Option<InputQueue>>,
@@ -161,6 +162,7 @@ impl Surface {
             reduced: AtomicBool::new(false),
             placement: Mutex::new(None),
             mini: Mutex::new(None),
+            sound: Mutex::new(None),
             download: Mutex::new(None),
             feedback: Mutex::new(None),
             input: Mutex::new(None),
@@ -236,6 +238,18 @@ impl Surface {
         *self.0.mini.lock().unwrap()
     }
 
+    // A replacement may need a different decoder configuration (e.g. live
+    // to remote Plex). Keep sound settings until the user leaves the player.
+    pub(super) fn remember_sound(&self, player: &Player) {
+        if let Some(volume) = player.number(c"volume") {
+            *self.0.sound.lock().unwrap() = Some((volume, player.flag(c"mute")));
+        }
+    }
+
+    pub(super) fn sound(&self) -> Option<(f64, bool)> {
+        *self.0.sound.lock().unwrap()
+    }
+
     pub(super) fn publish(&self, state: MiniState) {
         let old = self.0.mini.lock().unwrap().replace(state);
         if old != Some(state) {
@@ -284,6 +298,7 @@ impl Surface {
                 self.set_fullscreen(old);
             }
             self.0.feedback.lock().unwrap().take();
+            self.0.sound.lock().unwrap().take();
             self.0.download.lock().unwrap().take();
             self.0.ctx.request_repaint();
         }

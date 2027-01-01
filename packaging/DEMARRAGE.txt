@@ -1,4 +1,4 @@
-RustFlix 1.7.0   •   Client indépendant pour Plex   •   Windows x64
+RustFlix 1.7.1   •   Client indépendant pour Plex   •   Windows x64
 
 Dans Recommandations, retrouve les sorties récentes, les titres populaires
 et les Top 10 de JustWatch France. Fais défiler la page pour passer d’une
@@ -138,8 +138,11 @@ Lecture
 • Dans le bandeau, tu peux mettre en pause, couper le son ou changer de
   titre ou de chaîne. La barre de progression permet de choisir un passage
   si le média le permet. Clique sur la vidéo, le titre ou « Agrandir »
-  pour revenir au grand lecteur. Utilise la croix du lecteur pour arrêter
-  la lecture avant de lancer un autre média ou de changer de session.
+  pour revenir au grand lecteur.
+• Pour changer de vidéo, lance directement un autre film, épisode,
+  téléchargement ou direct depuis le catalogue. Le nouveau média
+  remplace la lecture en cours et s’ouvre dans le grand lecteur.
+  La croix arrête la lecture, par exemple pour changer de session.
 • Pour un casque ou deux enceintes, garde « Stéréo avec dialogues
   renforcés » activé dans Réglages > Son. RustFlix répartit les voix du canal
   central à gauche et à droite sur les pistes 5.1 et 7.1. Si tu utilises

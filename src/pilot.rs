@@ -273,7 +273,9 @@ impl Luma {
             "checkingDownloads":self.extra.downloads.checking,"editing":self.extra.editing,"loading":self.loading,
             "view":{"mode":self.view.mode,"id":if self.view.mode == "person" { "" } else { &self.view.id },"term":self.view.term,"start":self.view.start,
                 "photo":self.extra.photo,"serial":self.serial,"version":self.extra.version,"bitrate":self.extra.bitrate},
-            "playing":self.playing,"can_skip":self.can_skip,"can_previous":self.api.has_previous(),
+            "playing":self.playing,"can_skip":self.can_skip,
+            "can_previous":self.replacement.is_none() && self.api.has_previous(),
+            "switching":self.replacement.is_some(),
             "notice":self.extra.notice.filter(|(_,t)|Instant::now()<*t).map(|(s,_)|s),
             "error":self.error
         })
@@ -577,8 +579,8 @@ impl Luma {
     }
 
     fn pilot_play(&mut self, action: &str, a: &Value) -> Result<(), String> {
-        if !self.playing.is_empty() || self.loading || self.data.is_null() || self.extra.editing {
-            return Err("Lecture, opération ou chargement en cours, ou page indisponible.".into());
+        if self.loading || self.data.is_null() || self.extra.editing {
+            return Err("Opération ou chargement en cours, ou page indisponible.".into());
         }
         if matches!(
             self.view.mode,
@@ -597,18 +599,12 @@ impl Luma {
                 "player.live" => rows(&self.data["items"])
                     .iter()
                     .find(|item| item["number"] == value(a, "number"))
-                    .map(|item| value(item, "id"))
+                    .map(|item| value(item, "id").to_owned())
                     .ok_or("Chaîne inconnue.")?,
-                "player.play" => id,
+                "player.play" => id.to_owned(),
                 _ => return Err("Lecture indisponible sur cette page.".into()),
             };
-            let id = self
-                .tv_channels
-                .iter()
-                .find(|c| c.id == station)
-                .map(|c| c.id)
-                .ok_or("Chaîne inconnue.")?;
-            return self.play_tv(id);
+            return self.play_tv(&station);
         }
         match action {
             "player.play" => {
@@ -623,7 +619,7 @@ impl Luma {
                     return Err("Choisissez un film, épisode ou morceau. Pour une copie locale, ouvrez la fiche file.".into());
                 }
                 if self.view.mode == "season" && !restart {
-                    self.start_queue(Queue::from_season(&self.view, &self.data, &item));
+                    self.try_start_queue(Queue::from_season(&self.view, &self.data, &item))
                 } else if self.view.mode == "playlist" && !restart {
                     let index = rows(&self.data["items"])
                         .iter()
@@ -633,9 +629,9 @@ impl Luma {
                                     .is_none_or(|entry| row["playlistItem"] == *entry)
                         })
                         .ok_or("Titre introuvable.")?;
-                    self.start_queue(Queue::from_playlist(&self.view, &self.data, index));
+                    self.try_start_queue(Queue::from_playlist(&self.view, &self.data, index))
                 } else {
-                    self.launch(&item, restart);
+                    self.try_start_queue(self.title_queue(&item, restart))
                 }
             }
             "player.queue" => {
@@ -647,7 +643,7 @@ impl Luma {
                 } else {
                     Queue::page
                 };
-                self.start_queue(make(&self.view, &self.data));
+                self.try_start_queue(make(&self.view, &self.data))
             }
             "player.live" if self.view.mode == "channels" => {
                 let number = value(a, "number");
@@ -655,23 +651,10 @@ impl Luma {
                     .iter()
                     .find(|c| c["number"] == number)
                     .ok_or("Chaîne inconnue.")?;
-                let server = self.server.clone().ok_or("Serveur déconnecté.")?;
-                self.error.clear();
-                self.playing = title(channel);
-                self.api.live(
-                    server,
-                    self.view.id.clone(),
-                    number.into(),
-                    self.playing.clone(),
-                    self.settings.clone(),
-                );
+                self.play_tuner(number, title(channel))
             }
-            _ => return Err("Lecture indisponible sur cette page.".into()),
+            _ => Err("Lecture indisponible sur cette page.".into()),
         }
-        if self.playing.is_empty() {
-            return Err("Lecture non démarrée.".into());
-        }
-        Ok(())
     }
 
     fn pilot_navigate(&mut self, action: &str, a: &Value) -> Result<(), String> {
@@ -912,7 +895,10 @@ impl Luma {
             }
             "player.play" | "player.queue" | "player.live" => self.pilot_play(action, a)?,
             "player.previous" => {
-                if !self.api.has_previous() || !self.api.playing.load(Ordering::Acquire) {
+                if self.replacement.is_some()
+                    || !self.api.has_previous()
+                    || !self.api.playing.load(Ordering::Acquire)
+                {
                     return Err("Aucun titre précédent.".into());
                 }
                 self.can_skip = false;
@@ -924,11 +910,17 @@ impl Luma {
             }
             "player.stop" | "player.next" => {
                 let skip = action == "player.next";
-                if !self.api.playing.load(Ordering::Acquire) || (skip && !self.can_skip) {
+                if (self.replacement.is_none() && !self.api.playing.load(Ordering::Acquire))
+                    || (skip && !self.can_skip)
+                {
                     return Err("Lecture ou titre suivant indisponible.".into());
                 }
                 self.can_skip = false;
-                self.api.interrupt(skip);
+                if skip {
+                    self.api.interrupt(true);
+                } else {
+                    self.stop_playback();
+                }
                 self.playing = if skip {
                     "Passage au suivant…"
                 } else {
@@ -948,6 +940,9 @@ impl Luma {
                     return Err("Lecture ou opération en cours.".into());
                 }
                 self.windows.quit(ctx);
+            }
+            _ if action.starts_with("player.") && self.replacement.is_some() => {
+                return Err("Changement de média en cours.".into());
             }
             _ if action.starts_with("player.") => return self.settings.remote.request(action, a),
             _ if action.starts_with("playlist.") => self.pilot_edit(action, a)?,

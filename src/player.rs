@@ -354,6 +354,11 @@ impl Player {
         } else if !cfg!(test) {
             return Err("La fenêtre de lecture de RustFlix est indisponible.".into());
         }
+        if let Some((volume, muted)) = options.surface.as_ref().and_then(Surface::sound) {
+            let level = CString::new(volume.to_string()).map_err(|_| "Volume incorrect.")?;
+            self.option(c"volume", &level)?;
+            self.option(c"mute", if muted { c"yes" } else { c"no" })?;
+        }
         if !options.native_audio {
             self.dialogue_stereo()?;
         }
@@ -1013,6 +1018,9 @@ fn play_inner(
     drop(input_session);
     drop(remote);
     if started {
+        if let Some(host) = &options.surface {
+            host.remember_sound(player);
+        }
         progress("stopped", position, duration);
     }
     if let Some(mut ui) = transport {
