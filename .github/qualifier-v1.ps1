@@ -32,13 +32,13 @@ if (!$IsWindows -or ![Environment]::Is64BitProcess -or
 $case = @{
     Name='RustFlix'; Binary='RustFlix.exe'; Data='Luma-Plex'
     Key='RustPilot\Installations\luma'; Upgrade='{E046A193-0F9F-54B1-9125-036BF59A6140}'
-    Old='1.7.0'; Baseline='8db9ba8c0aa39c80246831d713b6e822431793135e9c137d04d1197ed19ad041'
-    Setup='a6b9737bd59ade40451c80164ff05ccac8ca51212e41fd8a97f44791b568968f'
-    Exe='0cc6479bb71f16ce99354590c2ce8ad0920a9b05cedeaf3b1c28d6415c5b440c'
+    Old='1.7.1'; Baseline='a6b9737bd59ade40451c80164ff05ccac8ca51212e41fd8a97f44791b568968f'
+    Setup='5de96a3622850bb09edf9547e09738d90a88e0ff9e06da834000140396ffac37'
+    Exe='41ad6ddd0d2f9159dc96597a7f02f7d1310f0f46e618ae563e6bc81604b0a362'
 }
 $upgrade = $Mode -eq 'upgrade'
 $msi = $case.ContainsKey('Upgrade')
-if ($Version -cne '1.7.1' -or $Sha256 -ne $case.Setup -or $ExeSha256 -ne $case.Exe) {
+if ($Version -cne '1.7.2' -or $Sha256 -ne $case.Setup -or $ExeSha256 -ne $case.Exe) {
     throw 'Version ou empreinte hors du périmètre validé.'
 }
 if ($upgrade) {
