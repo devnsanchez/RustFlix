@@ -6,7 +6,7 @@ RustFlix is an independent Plex client for Windows x64. Browse a server you can 
 
 > **Windows x64** · [Release notes and installers](https://github.com/devnsanchez/RustFlix/releases/latest)
 >
-> Finish playback and transfers before updating. Use [RustApps 1.2.39](https://github.com/devnsanchez/RustApps/releases/tag/windows-dde27fae954e15e4876a6b36ff8ded13ff9adb1f) or later to update RustFlix through its signed catalogue. The MSI has no Authenticode signature. Check each release’s SHA-256 checksum before running the MSI. A matching checksum alone does not establish publisher identity. If Windows warns you, stop and keep protection enabled.
+> Finish playback and transfers before updating. Use [RustApps](https://github.com/devnsanchez/RustApps/releases/tag/windows-87cbb5bc39df625fcf5f07f472d858b2e88d08e9) 1.2.39 or later to update RustFlix through its signed catalogue. The MSI has no Authenticode signature. Check each release’s SHA-256 checksum before running the MSI. A matching checksum alone does not establish publisher identity. If Windows warns you, stop and keep protection enabled.
 
 ![Fictional series Rivages with the second episode ready to resume at 15 minutes and 41 seconds.](docs/apercus/accueil.png)
 
@@ -68,11 +68,11 @@ Use **Ouvrir le dossier** on a completed download to select the file in Windows 
 
 The 3D logo plays once at startup for 1.5 seconds. Click or press a key to skip it. The animation follows the Windows motion setting.
 
-## Remote playback in 1.7.2
+## Remote playback in 1.7.3
 
-For on-demand playback over a remote Plex connection, RustFlix buffers up to 60 seconds in memory, up from 30 seconds. Playback starts before the buffer is full. High-bitrate videos may reach the existing 128 MiB limit for compressed packets sooner. RustFlix keeps your selected quality. Reduced memory mode limits this to 12 seconds and 24 MiB.
+For movies and shows on a remote Plex server, RustFlix buffers up to 90 seconds ahead, capped at 320 MiB of compressed packets. Playback starts before the buffer is full and keeps the selected quality. Reduced memory mode still limits the buffer to 12 seconds and 24 MiB.
 
-On a direct stream, the relay can retry up to four times per request if the server confirms the file is unchanged. If the server cannot confirm the file revision, the player can wait longer for more data on the same connection. See the [playback measurements](qa/LECTURE-1.7.2.md) in French. For sustained bandwidth issues, choose a lower bitrate on the title page.
+For remote direct play, the relay can resume each request up to four times in any 60-second period. The server must confirm the byte range and file revision. Without a reliable validator, RustFlix can wait for more data on the same connection. The player allows up to 70 seconds for a remote refill. See the [playback tests](qa/LECTURE-1.7.3.md) in French. If available bandwidth stays below the video bitrate, choose a lower bitrate on the title page.
 
 ## Navigate the catalog in 1.3.0
 
