@@ -68,7 +68,7 @@ pub struct PlaybackOptions {
 
 pub(crate) struct ReadAhead {
     pub seconds: u8,
-    pub mib: u8,
+    pub mib: u16,
 }
 
 impl ReadAhead {
@@ -79,9 +79,11 @@ impl ReadAhead {
                 mib: 24,
             }
         } else {
+            // Pull only as much as the time target needs. Even at 80 Mbit/s
+            // allow room for one 30 s read timeout before the cache runs dry.
             Self {
-                seconds: 60,
-                mib: 128,
+                seconds: 90,
+                mib: 320,
             }
         }
     }
@@ -836,6 +838,30 @@ fn intro_target(
     None
 }
 
+#[derive(Default)]
+struct StallGuard {
+    refilling: bool,
+}
+
+impl StallGuard {
+    fn expired(
+        &mut self,
+        idle: Duration,
+        remote_vod: bool,
+        buffering: impl FnOnce() -> bool,
+    ) -> bool {
+        if idle <= Duration::from_secs(45) {
+            self.refilling = false;
+            return false;
+        }
+        // Two 30 s reads can outlast the usual hang check. Keep the grace
+        // period until motion returns: mpv may clear paused-for-cache just
+        // before the first frame. Never extend the deadline on each poll.
+        self.refilling = remote_vod && (self.refilling || buffering());
+        !self.refilling || idle > Duration::from_secs(70)
+    }
+}
+
 fn play_inner(
     player: &Player,
     title: &str,
@@ -851,6 +877,7 @@ fn play_inner(
     let opened = Instant::now();
     let mut sent = opened;
     let mut last_motion = opened;
+    let mut stall = StallGuard::default();
     let mut state = "";
     let mut position = start_ms;
     let mut duration = 0;
@@ -1003,7 +1030,9 @@ fn play_inner(
         let current = if paused {
             last_motion = Instant::now();
             "paused"
-        } else if last_motion.elapsed() > Duration::from_secs(45) {
+        } else if stall.expired(last_motion.elapsed(), options.distant_vod(), || {
+            player.flag(c"paused-for-cache")
+        }) {
             if options.live {
                 break Err("Le direct ne répond plus. Vérifiez votre connexion.".into());
             }
@@ -1043,7 +1072,7 @@ mod tests {
 
     #[test]
     fn read_ahead_is_bounded_and_only_extends_remote_on_demand_playback() {
-        for (small, local, distant) in [(false, (10, 64), (60, 128)), (true, (6, 24), (12, 24))] {
+        for (small, local, distant) in [(false, (10, 64), (90, 320)), (true, (6, 24), (12, 24))] {
             let mut opts = PlaybackOptions {
                 small_cache: small,
                 ..Default::default()
@@ -1062,6 +1091,21 @@ mod tests {
             assert!(!restored.live && !restored.distant_server);
             assert_eq!(limits(&restored), local);
         }
+    }
+
+    #[test]
+    fn only_a_remote_refill_can_outlast_the_normal_stall_limit() {
+        let mut stall = StallGuard::default();
+        let seconds = Duration::from_secs;
+        assert!(stall.expired(seconds(46), false, || true));
+        assert!(!stall.expired(seconds(45), true, || panic!("no polling during playback")));
+        assert!(stall.expired(seconds(46), true, || false));
+        assert!(!stall.expired(seconds(46), true, || true));
+        assert!(!stall.expired(seconds(65), true, || false));
+        assert!(!stall.expired(Duration::ZERO, true, || false));
+        assert!(stall.expired(seconds(46), true, || false));
+        assert!(!stall.expired(seconds(46), true, || true));
+        assert!(stall.expired(seconds(71), true, || true));
     }
 
     #[test]

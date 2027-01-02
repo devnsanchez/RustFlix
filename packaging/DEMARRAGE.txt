@@ -1,4 +1,4 @@
-RustFlix 1.7.2   •   Client indépendant pour Plex   •   Windows x64
+RustFlix 1.7.3   •   Client indépendant pour Plex   •   Windows x64
 
 Dans Recommandations, retrouve les sorties récentes, les titres populaires
 et les Top 10 de JustWatch France. Fais défiler la page pour passer d’une
@@ -207,10 +207,11 @@ Consommation
 
 Le moteur est chargé à la première lecture. L’accélération matérielle est
 utilisée si possible. Pour une vidéo à la demande sur un serveur distant,
-le lecteur peut prendre jusqu’à 60 s d’avance dans la limite de 128 Mio.
-En qualité d’origine, après une coupure, RustFlix peut reprendre au bon
-octet jusqu’à quatre fois par requête si le serveur confirme que le
-fichier est inchangé.
+le lecteur peut prendre jusqu’à 90 s d’avance dans la limite de 320 Mio
+de paquets compressés. Il démarre sans attendre le remplissage complet.
+En lecture directe à distance, RustFlix peut reprendre au bon octet
+si le serveur confirme que le fichier est inchangé. Pour chaque requête,
+la limite de quatre reprises s’applique aux 60 dernières secondes.
 Réglages > Mémoire > Réduire les mémoires tampons limite cette avance à
 12 s et 24 Mio et réduit le cache d’affiches de 32 à 16 Mio. En cas de
 coupures, désactive cette option. Si elles persistent, essaie un débit

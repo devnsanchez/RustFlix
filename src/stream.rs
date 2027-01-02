@@ -14,7 +14,27 @@ use std::{
 };
 use uuid::Uuid;
 
-const MAX_RESUMES: u8 = 4;
+const MAX_RESUMES: usize = 4;
+
+// A single GET can carry an entire film. Limit bursts on distant routes
+// without penalizing a later interruption after healthy playback.
+#[derive(Default)]
+struct Resumes {
+    recent: [Option<Instant>; MAX_RESUMES],
+}
+
+impl Resumes {
+    fn allow(&mut self, remote: bool, now: Instant) -> bool {
+        if let Some(oldest) = self.recent[0]
+            && (!remote || now.duration_since(oldest) < Duration::from_secs(60))
+        {
+            return false;
+        }
+        self.recent.rotate_left(1);
+        self.recent[MAX_RESUMES - 1] = Some(now);
+        true
+    }
+}
 
 pub struct Stream {
     url: String,
@@ -239,7 +259,7 @@ impl Relay {
             let mut chunk = [0; 65536];
             let mut expected = response.content_length();
             let mut sent = 0;
-            let mut resumes = 0;
+            let mut resumes = Resumes::default();
             let mut waited = false;
             loop {
                 let failure = match response.read(&mut chunk) {
@@ -272,7 +292,7 @@ impl Relay {
                     waited = true;
                     continue;
                 }
-                if resumes == MAX_RESUMES {
+                if !resumes.allow(self.server.is_remote(), Instant::now()) {
                     return Err(failure);
                 }
                 response = self.resume(response, sent).ok_or(failure)?;
@@ -280,7 +300,6 @@ impl Relay {
                 // offset. Count bytes relative to this response from now on.
                 expected = response.content_length();
                 sent = 0;
-                resumes += 1;
             }
             // Without a length, the player needs EOF to consume the response.
             // Send it before finish() waits for the client to disconnect.
@@ -562,6 +581,11 @@ mod tests {
                 true,
             ),
             (
+                4_294_967_295_u64,
+                "206 Partial Content\r\nContent-Range: bytes 4294967297-4294967299/5000000000\r\nETag: \"v1\"",
+                true,
+            ),
+            (
                 3,
                 "206 Partial Content\r\nContent-Range: bytes 5-7/20\r\nETag: \"v2\"",
                 false,
@@ -583,10 +607,12 @@ mod tests {
             let stream = Stream::open(Server::local(&base, "fictional"), PART.into()).unwrap();
             let (received, prefix) = mpsc::channel();
             let upstream = thread::spawn(move || {
-                let first = if start == 0 {
-                    "200 OK"
-                } else {
-                    "206 Partial Content\r\nContent-Range: bytes 3-7/20"
+                let first = match start {
+                    0 => "200 OK",
+                    3 => "206 Partial Content\r\nContent-Range: bytes 3-7/20",
+                    _ => {
+                        "206 Partial Content\r\nContent-Range: bytes 4294967295-4294967299/5000000000"
+                    }
                 };
                 let send = |status: &str, body: &str, size: usize| {
                     let (mut socket, request) = accept_request(&listener);
@@ -607,7 +633,7 @@ mod tests {
             });
             let mut request = client().get(stream.url());
             if start != 0 {
-                request = request.header(header::RANGE, "bytes=3-7");
+                request = request.header(header::RANGE, format!("bytes={start}-{}", start + 4));
             }
             let mut reply = request.send().unwrap();
             assert!(!reply.headers().contains_key(header::ETAG));
@@ -625,6 +651,30 @@ mod tests {
                 assert_eq!(body, b"ab");
             }
         }
+    }
+
+    #[test]
+    fn remote_resume_limit_slides_across_long_playback_without_allowing_bursts() {
+        let start = Instant::now();
+        let mut remote = Resumes::default();
+        for minute in 0..=120 {
+            let now = start + Duration::from_secs(minute * 60);
+            assert!(remote.allow(true, now));
+        }
+        let hour_two = start + Duration::from_secs(7200);
+        for offset in [10, 20, 30] {
+            assert!(remote.allow(true, hour_two + Duration::from_secs(offset)));
+        }
+        assert!(!remote.allow(true, hour_two + Duration::from_secs(59)));
+        assert!(remote.allow(true, hour_two + Duration::from_secs(60)));
+        assert!(!remote.allow(true, hour_two + Duration::from_secs(61)));
+        assert!(remote.allow(true, hour_two + Duration::from_secs(70)));
+
+        let mut local = Resumes::default();
+        for _ in 0..MAX_RESUMES {
+            assert!(local.allow(false, start));
+        }
+        assert!(!local.allow(false, hour_two));
     }
 
     #[test]
